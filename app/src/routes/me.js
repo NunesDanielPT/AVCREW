@@ -28,9 +28,14 @@ router.get('/me/profile', ah(async (req, res) => {
   const rec = await E.get(req.tpool, E.RESOURCES.people, pid);
   const [[photo]] = await req.tpool.execute('SELECT UNIX_TIMESTAMP(updated_at) AS v FROM person_photos WHERE person_id = ?', [pid]);
   const [skills] = await req.tpool.execute('SELECT skill, rating FROM person_skills WHERE person_id = ? ORDER BY rating DESC, skill', [pid]);
+  const [certificates] = await req.tpool.execute(
+    `SELECT id, kind, name, issuer, DATE_FORMAT(expires_at, '%Y-%m-%d') AS expires_at, file_id FROM certificates
+      WHERE person_id = ? AND is_active = 1 ORDER BY expires_at IS NULL, expires_at`, [pid]);
+  const [equipment] = await req.tpool.execute(
+    "SELECT name, serial, category, DATE_FORMAT(assigned_at, '%Y-%m-%d') AS assigned_at FROM equipment WHERE person_id = ? AND is_active = 1 ORDER BY name", [pid]);
   const profile = Object.fromEntries(SELF_FIELDS.map((k) => [k, rec[k] ?? null]));
   res.json({
-    linked: true, personId: pid, profile, skills,
+    linked: true, personId: pid, profile, skills, certificates, equipment,
     type: rec.type, departments: rec.departments,
     photo: photo ? `/api/photos/${pid}?v=${photo.v}` : null,
     fields: selfResource.fields.map(({ through, pattern, transform, ...f }) => f),
@@ -83,7 +88,7 @@ router.get('/photos/:id', ah(async (req, res) => {
 }));
 
 // ---------- Preferências (ex.: widgets do painel) ----------
-const WIDGET_IDS = ['welcome', 'shortcuts', 'counters', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'declined', 'birthdays', 'alerts', 'tips'];
+const WIDGET_IDS = ['welcome', 'shortcuts', 'counters', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'declined', 'birthdays', 'alerts', 'tips', 'my_tasks', 'absences', 'instructions'];
 const PREFS = {
   dashboard: (v) => {
     if (!v || !Array.isArray(v.widgets)) return null;
@@ -91,6 +96,7 @@ const PREFS = {
     const wide = Array.isArray(v.wide) ? [...new Set(v.wide.filter((w) => widgets.includes(w)))] : [];
     return { widgets, wide };
   },
+  notify_email: (v) => (v && typeof v.enabled === 'boolean' ? { enabled: v.enabled } : null),
 };
 
 router.get('/me/prefs/:key', ah(async (req, res) => {

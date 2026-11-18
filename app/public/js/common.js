@@ -59,5 +59,27 @@ window.AV = (() => {
     location.href = loginPage;
   }
 
-  return { api, showMsg, el, logout, apiBase, isAdminArea };
+  // Envia um ficheiro (corpo binário) com o token CSRF; metadados na query
+  async function upload(url, file, onProgress) {
+    const token = await getCsrf();
+    return new Promise((resolve) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', url);
+      x.setRequestHeader('X-CSRF-Token', token);
+      x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.withCredentials = true;
+      if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+      x.onload = () => {
+        let data = {};
+        try { data = JSON.parse(x.responseText); } catch { /* sem corpo */ }
+        if (!(x.status >= 200 && x.status < 300) && !data.message) data.message = `Erro ${x.status} no carregamento.`;
+        resolve({ ok: x.status >= 200 && x.status < 300, status: x.status, data });
+      };
+      x.onerror = () => resolve({ ok: false, status: 0, data: { message: 'Falha de ligação no carregamento.' } });
+      x.send(file);
+    });
+  }
+  const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+  return { api, showMsg, el, logout, apiBase, isAdminArea, upload, fmtSize };
 })();

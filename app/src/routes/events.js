@@ -47,14 +47,9 @@ async function exists(db, table, id, extra = '') {
 const audit = (req, action, details) =>
   tenantAudit(req.tpool, req, action, { userId: req.user.id, username: req.user.username, details });
 
-// Notificações: para utilizadores (ids) — ignora duplicados e o próprio autor
-async function notify(db, userIds, n, exceptUserId) {
-  const ids = [...new Set(userIds.filter((u) => u && u !== exceptUserId))];
-  if (!ids.length) return;
-  const key = `${n.key}:${Date.now()}`.slice(0, 160);
-  await db.query('INSERT IGNORE INTO notifications (user_id, kind, ref_key, title, body, link) VALUES ?',
-    [ids.map((u) => [u, n.kind, key, n.title.slice(0, 200), (n.body || '').slice(0, 500), n.link || null])]);
-}
+// Notificações (plataforma + email) — ver notify.js
+const { notifyUsers } = require('../notify');
+const notify = (req, userIds, n, exceptUserId) => notifyUsers(req, userIds, n, exceptUserId);
 
 async function myPersonId(req) {
   const [[p]] = await req.tpool.execute('SELECT id FROM people WHERE user_id = ?', [req.user.id]);
@@ -231,7 +226,7 @@ router.put('/events/:id', ah(async (req, res) => {
     const [users] = await req.tpool.execute(
       `SELECT DISTINCT p.user_id FROM assignments a JOIN services s ON s.id = a.service_id JOIN people p ON p.id = a.person_id
         WHERE s.event_id = ? AND a.status IN ('solicitado','marcado') AND p.user_id IS NOT NULL`, [id]);
-    await notify(req.tpool, users.map((u) => u.user_id), {
+    await notify(req, users.map((u) => u.user_id), {
       kind: 'event_cancelled', key: `event:${id}:cancelled`,
       title: `Evento cancelado: ${old.code} · ${v.title}`, body: 'Este evento foi cancelado.', link: `#/eventos/${id}`,
     }, req.user.id);
@@ -344,6 +339,9 @@ router.get('/services/:id/candidates', ah(async (req, res) => {
     where.push(`NOT EXISTS (SELECT 1 FROM assignments a2 JOIN services s2 ON s2.id = a2.service_id
                  WHERE a2.person_id = p.id AND a2.status IN ('solicitado','marcado') AND s2.id <> ? AND s2.start_at < ? AND s2.end_at > ?)`);
     wp.push(s.id, s.end_at, s.start_at);
+    where.push(`NOT EXISTS (SELECT 1 FROM absences ab2 WHERE ab2.person_id = p.id AND ab2.status = 'aprovado'
+                 AND ab2.start_date <= DATE(?) AND ab2.end_date >= DATE(?))`);
+    wp.push(s.end_at, s.start_at);
   }
 
   const [rows] = await req.tpool.query(
@@ -355,12 +353,15 @@ router.get('/services/:id/candidates', ah(async (req, res) => {
             (SELECT GROUP_CONCAT(CONCAT(e2.code, ' ', e2.title, ' (', DATE_FORMAT(s2.start_at, '%d/%m %H:%i'), ')') SEPARATOR ' | ')
                FROM assignments a2 JOIN services s2 ON s2.id = a2.service_id JOIN events e2 ON e2.id = s2.event_id
               WHERE a2.person_id = p.id AND a2.status IN ('solicitado','marcado') AND s2.id <> ? AND s2.start_at < ? AND s2.end_at > ?) AS conflicts,
-            (SELECT a3.status FROM assignments a3 WHERE a3.service_id = ? AND a3.person_id = p.id) AS current_status
+            (SELECT a3.status FROM assignments a3 WHERE a3.service_id = ? AND a3.person_id = p.id) AS current_status,
+            (SELECT GROUP_CONCAT(CONCAT(ab.kind, IF(ab.status = 'pedido', ' (pedido)', ''), ' ', DATE_FORMAT(ab.start_date, '%d/%m'), '–', DATE_FORMAT(ab.end_date, '%d/%m')) SEPARATOR ', ')
+               FROM absences ab WHERE ab.person_id = p.id AND ab.status IN ('aprovado','pedido')
+                AND ab.start_date <= DATE(?) AND ab.end_date >= DATE(?)) AS absent
        FROM people p
       WHERE ${where.join(' AND ')}
-      ORDER BY in_dept DESC, best IS NULL, best DESC, conflicts IS NOT NULL, p.last_name, p.first_name
+      ORDER BY absent IS NOT NULL, in_dept DESC, best IS NULL, best DESC, conflicts IS NOT NULL, p.last_name, p.first_name
       LIMIT 200`,
-    [dept, ...(skill ? [esc(skill)] : []), s.id, s.end_at, s.start_at, s.id, ...wp]);
+    [dept, ...(skill ? [esc(skill)] : []), s.id, s.end_at, s.start_at, s.id, s.end_at, s.start_at, ...wp]);
   res.json({ people: rows });
 }));
 
@@ -394,7 +395,7 @@ router.post('/services/:id/assignments', ah(async (req, res) => {
       [id, p.id, status, role, req.user.id]);
   }
   await audit(req, 'ASSIGNMENTS_ADDED', { serviceId: id, people: ids, status });
-  await notify(req.tpool, found.map((p) => p.user_id), {
+  await notify(req, found.map((p) => p.user_id), {
     kind: status === 'solicitado' ? 'assignment_request' : 'assignment_booked',
     key: `service:${id}:${status}`,
     title: status === 'solicitado' ? `Novo pedido de serviço: ${ctx.code}` : `Foi escalado: ${ctx.code}`,
@@ -430,7 +431,7 @@ router.put('/assignments/:id', ah(async (req, res) => {
   if (b.status && b.status !== a.status && ['marcado', 'cancelado', 'solicitado'].includes(b.status)) {
     const ctx = await serviceContext(req.tpool, a.service_id);
     const titles = { marcado: `Serviço confirmado: ${ctx.code}`, cancelado: `Serviço cancelado: ${ctx.code}`, solicitado: `Novo pedido de serviço: ${ctx.code}` };
-    await notify(req.tpool, [a.user_id], {
+    await notify(req, [a.user_id], {
       kind: `assignment_${b.status}`, key: `assignment:${a.id}:${b.status}`, title: titles[b.status],
       body: serviceLabel(ctx), link: b.status === 'solicitado' ? '#/meus-servicos' : `#/eventos/${ctx.event_id}`,
     }, req.user.id);
@@ -446,7 +447,7 @@ router.delete('/assignments/:id', ah(async (req, res) => {
   await req.tpool.execute('DELETE FROM assignments WHERE id = ?', [a.id]);
   await audit(req, 'ASSIGNMENT_DELETED', { id: a.id, person: a.person_id });
   if (['solicitado', 'marcado'].includes(a.status)) {
-    await notify(req.tpool, [a.user_id], {
+    await notify(req, [a.user_id], {
       kind: 'assignment_removed', key: `assignment:${a.id}:removed`, title: `Removido do serviço: ${ctx.code}`,
       body: serviceLabel(ctx), link: '#/meus-servicos',
     }, req.user.id);
@@ -522,7 +523,7 @@ router.post('/my/assignments/:id/respond', ah(async (req, res) => {
     [status, str(req.body && req.body.note, 500) || null, a.id]);
   await audit(req, accept ? 'ASSIGNMENT_ACCEPTED' : 'ASSIGNMENT_DECLINED', { id: a.id });
   const ctx = await serviceContext(req.tpool, a.service_id);
-  await notify(req.tpool, [ctx.planner_id, ctx.manager_id, ctx.created_by, a.created_by], {
+  await notify(req, [ctx.planner_id, ctx.manager_id, ctx.created_by, a.created_by], {
     kind: accept ? 'assignment_accepted' : 'assignment_declined',
     key: `assignment:${a.id}:${status}`,
     title: `${a.name} ${accept ? 'aceitou' : 'recusou'}: ${ctx.code}`,

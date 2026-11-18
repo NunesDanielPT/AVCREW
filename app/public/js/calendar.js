@@ -18,7 +18,7 @@ window.AV_EXT.push((ctx) => {
   const state = {
     mode: saved.mode || 'month',
     cursor: new Date(),
-    show: { events: true, mine: true, birthdays: true, cancelled: false, ...(saved.show || {}) },
+    show: { events: true, mine: true, birthdays: true, absences: true, cancelled: false, ...(saved.show || {}) },
     dept: '',
   };
   const persist = () => { try { localStorage.setItem('avcrew_cal', JSON.stringify({ mode: state.mode, show: state.show })); } catch { /* ignorar */ } };
@@ -66,6 +66,14 @@ window.AV_EXT.push((ctx) => {
           link: a.status === 'solicitado' ? '#/meus-servicos' : `#/eventos/${a.event_id}` });
       }
     }
+    if (state.show.absences && data.absences) {
+      const ICON = { ferias: '🏖', folga: '☕', baixa: '🤒', formacao: '🎓', indisponivel: '⛔', outro: '•' };
+      const LBL = { ferias: 'Férias', folga: 'Folga', baixa: 'Baixa', formacao: 'Formação', indisponivel: 'Indisponível', outro: 'Ausência' };
+      for (const a of data.absences) {
+        items.push({ type: 'absence', status: a.status, start: `${a.start_date}T00:00`, end: `${a.end_date}T23:59`,
+          title: `${ICON[a.kind] || '•'} ${a.person}`, sub: `${LBL[a.kind] || a.kind}${a.status === 'pedido' ? ' (por aprovar)' : ''}`, link: '#/ausencias' });
+      }
+    }
     if (state.show.birthdays) {
       for (const b of data.birthdays) items.push({ type: 'bday', start: `${b.date}T00:00`, end: `${b.date}T23:59`, title: `🎂 ${b.name}${b.age ? ` (${b.age})` : ''}`, sub: 'Aniversário' });
     }
@@ -76,7 +84,7 @@ window.AV_EXT.push((ctx) => {
 
   function chip(i, compact) {
     const cls = `cal-item t-${i.type} s-${i.status || ''}${i.warn ? ' warn' : ''}`;
-    const time = i.type === 'bday' ? '' : i.start.slice(11, 16);
+    const time = i.type === 'bday' || i.type === 'absence' ? '' : i.start.slice(11, 16);
     const node = el(i.link ? 'a' : 'div', { class: cls, ...(i.link ? { href: i.link } : {}), title: `${i.title}${i.sub ? '\n' + i.sub : ''}` },
       time && !compact ? el('span', { class: 'cal-time' }, time) : '',
       el('span', { class: 'cal-txt' }, i.title),
@@ -124,7 +132,7 @@ window.AV_EXT.push((ctx) => {
     const y = state.cursor.getFullYear();
     const counts = {};
     for (const it of items) {
-      if (it.type === 'bday') continue;
+      if (it.type === 'bday' || it.type === 'absence') continue;
       for (let d = parse(it.start); iso(d) <= it.end.slice(0, 10); d = addDays(d, 1)) counts[iso(d)] = (counts[iso(d)] || 0) + 1;
     }
     const grid = el('div', { class: 'cal-year' });
@@ -153,6 +161,7 @@ window.AV_EXT.push((ctx) => {
     const days = [];
     for (let d = new Date(start); d <= end; d = addDays(d, 1)) days.push(new Date(d));
     const rows = items.filter((i) => i.type !== 'bday');
+    rows.sort((a, b) => (a.type === 'absence') - (b.type === 'absence') || a.start.localeCompare(b.start));
     const table = el('div', { class: 'tl' });
     table.style.setProperty('--days', String(days.length));
     const head = el('div', { class: 'tl-row tl-head' }, el('div', { class: 'tl-label' }, ''),
@@ -192,7 +201,10 @@ window.AV_EXT.push((ctx) => {
       for (const d of days) {
         const day = iso(d);
         const here = mine.filter((i) => i.start_at.slice(0, 10) <= day && i.end_at.slice(0, 10) >= day);
-        const cell = el('div', { class: 'tl-cell' + ([0, 6].includes(d.getDay()) ? ' we' : '') + (here.length ? (here.some((h) => h.status === 'marcado') ? ' booked' : ' asked') : '') + (here.length > 1 ? ' double' : '') });
+        const away = (data.absences || []).find((a) => a.person_id === p.id && a.start_date <= day && a.end_date >= day);
+        const cell = el('div', { class: 'tl-cell' + ([0, 6].includes(d.getDay()) ? ' we' : '') + (here.length ? (here.some((h) => h.status === 'marcado') ? ' booked' : ' asked') : '') + (here.length > 1 ? ' double' : '') + (away ? ` away${away.status === 'pedido' ? ' req' : ''}` : '') });
+        if (away && !here.length) { cell.title = `Ausente (${away.kind}${away.status === 'pedido' ? ', por aprovar' : ''})`; cell.append(el('span', { class: 'away-mark' }, away.kind === 'ferias' ? 'F' : 'A')); }
+        if (away && here.length) cell.classList.add('clash');
         if (here.length) {
           cell.title = here.map((h) => `${h.code} · ${h.event_title} (${KIND[h.kind] || h.kind}, ${h.status})`).join('\n');
           const a = el('a', { href: `#/eventos/${here[0].event_id}` }, here.length > 1 ? String(here.length) : '•');
@@ -203,7 +215,7 @@ window.AV_EXT.push((ctx) => {
       table.append(row);
     }
     box.append(el('div', { class: 'tl-wrap' }, table),
-      el('p', { class: 'muted cal-legend' }, el('span', { class: 'lg booked' }), ' marcado   ', el('span', { class: 'lg asked' }), ' a aguardar resposta   ', el('span', { class: 'lg double' }), ' mais de um serviço no dia'));
+      el('p', { class: 'muted cal-legend' }, el('span', { class: 'lg booked' }), ' marcado   ', el('span', { class: 'lg asked' }), ' a aguardar resposta   ', el('span', { class: 'lg double' }), ' mais de um serviço no dia   ', el('span', { class: 'lg away' }), ' ausente (F = férias)'));
   }
 
   // ---------- Página ----------
@@ -241,7 +253,7 @@ window.AV_EXT.push((ctx) => {
         return el('label', { class: 'cal-filter ' + cls }, cb, el('span', {}, labelText));
       };
       if (META.canManage) filters.append(opt('events', 'Eventos', 'f-event'));
-      filters.append(opt('mine', 'Os meus serviços', 'f-mine'), opt('birthdays', 'Aniversários', 'f-bday'));
+      filters.append(opt('mine', 'Os meus serviços', 'f-mine'), opt('absences', 'Ausências', 'f-abs'), opt('birthdays', 'Aniversários', 'f-bday'));
       if (META.canManage) filters.append(opt('cancelled', 'Cancelados', 'f-cancel'));
     }
     view.append(el('div', { class: 'cal-bar' }, nav, tabs), filters);

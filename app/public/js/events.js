@@ -272,6 +272,82 @@ window.AV_EXT.push((ctx) => {
       return card;
     }
 
+    // ----- Documentos -----
+    const dSection = el('div', { class: 'card' });
+    view.append(dSection);
+    async function loadDocs() {
+      const r = await api('GET', `/api/events/${id}/files`);
+      if (!r.ok) { dSection.replaceChildren(el('h2', {}, 'Documentos'), errorBox(r.data.message)); return; }
+      const { files, categories } = r.data;
+      const catLabel = (c) => (categories.find(([k]) => k === c) || [, 'Outro'])[1];
+      const head = el('div', { class: 'section-head' }, el('h2', {}, `Documentos${files.length ? ` (${files.length})` : ''}`));
+      const upBox = el('div');
+      if (canEdit) {
+        const btn = el('button', { class: 'btn' }, '+ Documento');
+        btn.addEventListener('click', () => {
+          const file = el('input', { type: 'file', multiple: '' });
+          const title = el('input', { type: 'text', maxlength: '200', placeholder: 'Opcional (por omissão, o nome do ficheiro)' });
+          const cat = select(categories, 'ficha_tecnica');
+          const dept = select(m.departments.map((d) => [d.id, d.name]), '', 'Toda a equipa');
+          const vis = select([['equipa', 'Equipa escalada'], ['responsaveis', 'Só responsáveis']], 'equipa');
+          const prog = el('span', { class: 'muted' });
+          const go = el('button', { type: 'submit', class: 'btn' }, 'Carregar');
+          const f = el('form', { class: 'inline-form', novalidate: '' }, el('h3', {}, 'Carregar documentos'),
+            el('div', { class: 'grid2' }, field('Ficheiro(s) *', file, true), field('Título', title), field('Categoria', cat),
+              field('Departamento', dept), field('Quem pode ver', vis)),
+            el('p', { class: 'muted' }, 'PDF, imagens, Word, Excel, PowerPoint, DWG/DXF, ZIP… até 25 MB por ficheiro. “Departamento”: só quem está escalado nesse departamento vê (os responsáveis vêem sempre tudo).'),
+            el('div', { class: 'form-actions' }, go, el('button', { type: 'button', class: 'ghost', onclick: () => upBox.replaceChildren() }, 'Cancelar'), prog));
+          f.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const list = [...file.files];
+            if (!list.length) return toast('Escolha pelo menos um ficheiro');
+            go.disabled = true;
+            for (const [n, fl] of list.entries()) {
+              const qs = new URLSearchParams({ scope: 'event', scopeId: id, name: fl.name, category: cat.value, department: dept.value, visibility: vis.value, title: list.length === 1 ? title.value : '' });
+              const up = await AV.upload(`/api/files?${qs}`, fl, (p) => { prog.textContent = `${n + 1}/${list.length} · ${p}%`; });
+              if (!up.ok) { toast(`${fl.name}: ${up.data.message}`); }
+            }
+            go.disabled = false; upBox.replaceChildren(); toast('Documentos carregados'); loadDocs();
+          });
+          upBox.replaceChildren(f);
+        });
+        head.append(btn);
+      }
+      const groups = new Map();
+      for (const f of files) { const k = f.category || 'outro'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f); }
+      const body = files.length ? el('div', { class: 'doc-groups' }, ...[...groups].map(([k, list]) => el('div', { class: 'doc-group' },
+        el('h3', {}, catLabel(k)),
+        ...list.map((f) => el('div', { class: 'doc-row' },
+          el('span', { class: 'doc-ext' }, f.ext.toUpperCase()),
+          el('div', { class: 'grow' },
+            el('a', { href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener' }, el('strong', {}, f.title || f.original_name)),
+            el('div', { class: 'muted' }, [f.title ? f.original_name : '', AV.fmtSize(f.size), f.department ? `🔒 ${f.department}` : 'toda a equipa',
+              f.visibility === 'responsaveis' ? 'só responsáveis' : '', f.uploaded_by].filter(Boolean).join(' · '))),
+          el('a', { class: 'ghost', href: `/api/files/${f.id}?download=1` }, '⬇'),
+          canEdit ? el('button', { class: 'icon-btn', title: 'Apagar', 'aria-label': 'Apagar', onclick: async () => {
+            if (!window.confirm(`Apagar "${f.original_name}"?`)) return;
+            const x = await api('DELETE', `/api/files/${f.id}`); toast(x.ok ? 'Documento apagado' : x.data.message); loadDocs();
+          } }, '✕') : ''))))) : el('p', { class: 'muted' }, canEdit ? 'Sem documentos. Carregue o projeto, fichas técnicas, riders, plantas…' : 'Sem documentos disponíveis para si.');
+      dSection.replaceChildren(head, upBox, body);
+    }
+    loadDocs();
+
+    // ----- Tarefas do evento -----
+    const tSection = el('div', { class: 'card' });
+    view.append(tSection);
+    async function loadTasks() {
+      const r = await api('GET', `/api/tasks?scope=event&eventId=${id}`);
+      if (!r.ok) { tSection.remove(); return; }
+      const box = el('div');
+      const add = canEdit && window.AV_TASKS ? el('button', { class: 'btn' }, '+ Tarefa') : '';
+      if (add) add.addEventListener('click', () => window.AV_TASKS.taskForm(box, null, loadTasks, { event_id: id, assignee_id: null }));
+      tSection.replaceChildren(el('div', { class: 'section-head' }, el('h2', {}, 'Tarefas'), add), box,
+        r.data.tasks.length && window.AV_TASKS
+          ? el('div', { class: 'task-list' }, ...r.data.tasks.map((t) => window.AV_TASKS.taskRow(t, r.data.me, loadTasks, box)))
+          : el('p', { class: 'muted' }, 'Sem tarefas para este evento.'));
+    }
+    loadTasks();
+
     // ----- Viaturas -----
     const vSection = el('div', { class: 'card' }, el('div', { class: 'section-head' }, el('h2', {}, 'Viaturas')));
     if (!vehicles.length) vSection.append(el('p', { class: 'muted' }, 'Sem viaturas atribuídas.'));
@@ -380,7 +456,7 @@ window.AV_EXT.push((ctx) => {
         cb.checked = chosen.has(p.id);
         if (already) cb.disabled = true;
         cb.addEventListener('change', () => { if (cb.checked) chosen.add(p.id); else chosen.delete(p.id); upd(); });
-        return el('label', { class: 'pick' + (p.conflicts ? ' busy' : '') + (already ? ' done' : '') },
+        return el('label', { class: 'pick' + (p.conflicts || p.absent ? ' busy' : '') + (already ? ' done' : '') },
           cb,
           el('div', { class: 'grow' },
             el('strong', {}, p.name), ' ',
@@ -389,7 +465,8 @@ window.AV_EXT.push((ctx) => {
             already ? el('span', { class: 'pill accent' }, `já ${p.current_status}`) : '',
             !p.has_account ? el('span', { class: 'pill', title: 'Sem conta: não recebe notificações' }, 'sem conta') : '',
             el('div', { class: 'muted' }, [p.departments, p.skills].filter(Boolean).join(' · ') || 'Sem departamentos/capacidades registados'),
-            p.conflicts ? el('div', { class: 'conflict' }, `⚠ Ocupado: ${p.conflicts}`) : ''));
+            p.conflicts ? el('div', { class: 'conflict' }, `⚠ Ocupado: ${p.conflicts}`) : '',
+            p.absent ? el('div', { class: 'conflict absent' }, `⛔ Ausente: ${p.absent}`) : ''));
       }));
     }
 

@@ -7,7 +7,7 @@ const { requireTenantAuth } = require('../middleware');
 const { checkTenant } = require('../notifications');
 
 // Recursos com alertas de validade: verifica logo após guardar
-const ALERT_RESOURCES = new Set(['vehicles']);
+const ALERT_RESOURCES = new Set(['vehicles', 'certificates']);
 const refreshAlerts = (req) => {
   if (ALERT_RESOURCES.has(req.params.resource)) {
     checkTenant(req.tenant).catch((e) => console.error('[avcrew] Alertas:', e.message));
@@ -94,8 +94,8 @@ router.get('/r/:resource/:id', loadResource('view'), async (req, res, next) => {
 router.get('/r/:resource/:id/related', loadResource('view'), async (req, res, next) => {
   try {
     const id = parseId(req, res); if (!id) return;
-    const rows = await E.related(req.tpool, req.params.resource, id);
-    res.json({ events: rows || [] });
+    const out = await E.related(req.tpool, req.params.resource, id);
+    res.json(out || { events: [] });
   } catch (err) { next(err); }
 });
 

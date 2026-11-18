@@ -138,6 +138,47 @@ const RESOURCES = {
       ACTIVE,
     ],
   },
+
+  certificates: {
+    table: 'certificates',
+    label: 'Certificados & formações',
+    singular: 'Certificado',
+    order: 'expires_at, name',
+    titleSql: "CONCAT(name, ' — ', (SELECT CONCAT_WS(' ', p.first_name, p.last_name) FROM people p WHERE p.id = person_id))",
+    perms: { view: 50, edit: 50, del: 60 },
+    fields: [
+      { name: 'person_id', label: 'Pessoa', type: 'ref', ref: 'people', required: true, list: true, group: 'Certificado' },
+      { name: 'kind', label: 'Tipo', type: 'select', required: true, list: true, filter: true, group: 'Certificado', default: 'certificado',
+        options: [['certificado', 'Certificado'], ['formacao', 'Formação'], ['carta', 'Carta de condução'], ['medicina', 'Medicina do trabalho'], ['outro', 'Outro']] },
+      { name: 'name', label: 'Nome', type: 'text', required: true, max: 150, list: true, search: true, group: 'Certificado' },
+      { name: 'issuer', label: 'Entidade emissora', type: 'text', max: 150, search: true, group: 'Certificado' },
+      { name: 'issued_at', label: 'Emitido em', type: 'date', group: 'Validade' },
+      { name: 'expires_at', label: 'Válido até', type: 'date', list: true, expiry: true, group: 'Validade' },
+      { name: 'file_id', label: 'Documento (PDF/imagem)', type: 'file', group: 'Documento' },
+      NOTES,
+      ACTIVE,
+    ],
+  },
+
+  equipment: {
+    table: 'equipment',
+    label: 'Equipamento',
+    singular: 'Equipamento',
+    order: 'name',
+    titleSql: "CONCAT_WS(' · ', name, serial)",
+    perms: { view: 50, edit: 50, del: 60 },
+    fields: [
+      { name: 'name', label: 'Nome', type: 'text', required: true, max: 150, list: true, search: true, group: 'Equipamento' },
+      { name: 'category', label: 'Categoria', type: 'text', max: 60, list: true, search: true, group: 'Equipamento' },
+      { name: 'serial', label: 'N.º de série / inventário', type: 'text', max: 80, list: true, search: true, group: 'Equipamento' },
+      { name: 'status', label: 'Estado', type: 'select', required: true, list: true, filter: true, group: 'Atribuição', default: 'disponivel',
+        options: [['disponivel', 'Disponível'], ['atribuido', 'Atribuído'], ['reparacao', 'Em reparação'], ['abatido', 'Abatido']] },
+      { name: 'person_id', label: 'Atribuído a', type: 'ref', ref: 'people', list: true, group: 'Atribuição' },
+      { name: 'assigned_at', label: 'Atribuído em', type: 'date', group: 'Atribuição' },
+      NOTES,
+      ACTIVE,
+    ],
+  },
 };
 
 module.exports = { RESOURCES };

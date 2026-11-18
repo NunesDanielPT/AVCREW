@@ -9,6 +9,9 @@ RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY src ./src
 COPY public ./public
 
+# Pasta dos ficheiros carregados (montada num volume; pertence ao utilizador da app)
+RUN mkdir -p /data/files && chown node:node /data/files
+
 # Corre como utilizador sem privilégios
 USER node
 EXPOSE 3000

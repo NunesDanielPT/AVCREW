@@ -42,6 +42,7 @@ function cleanValue(f, raw, errors) {
       }
       return n;
     }
+    case 'file':
     case 'ref': {
       const n = Number(raw);
       if (!Number.isInteger(n) || n <= 0) { errors.push(`${label}: inválido.`); return null; }
@@ -97,6 +98,10 @@ async function validate(db, r, body, { partialEncrypted = false } = {}) {
       const target = getResource(f.ref);
       const [rows] = await db.execute(`SELECT id FROM \`${target.table}\` WHERE id = ?`, [values[f.name]]);
       if (!rows.length) errors.push(`${f.label}: não encontrado.`);
+    }
+    if (f.type === 'file' && values[f.name]) {
+      const [rows] = await db.execute("SELECT id FROM files WHERE id = ? AND scope = 'record'", [values[f.name]]);
+      if (!rows.length) errors.push(`${f.label}: ficheiro não encontrado.`);
     }
     if (f.type === 'multi' && multi[f.name].length) {
       const t = f.through;
@@ -216,6 +221,12 @@ async function get(db, r, id) {
     } else if (f.encrypted) {
       const enc = row[colOf(f)];
       try { out[f.name] = enc ? decrypt(enc) : null; } catch { out[f.name] = null; }
+    } else if (f.type === 'file') {
+      out[f.name] = row[f.name];
+      if (row[f.name]) {
+        const [[fm]] = await db.execute('SELECT id, original_name, size, ext FROM files WHERE id = ?', [row[f.name]]);
+        out[`${f.name}__file`] = fm || null;
+      }
     } else if (f.type === 'date' && row[f.name] instanceof Date) {
       out[f.name] = row[f.name].toISOString().slice(0, 10);
     } else {
@@ -245,7 +256,19 @@ const RELATED = {
 async function related(db, key, id) {
   if (!Object.prototype.hasOwnProperty.call(RELATED, key)) return null;
   const [rows] = await db.execute(`SELECT * FROM (${RELATED[key]}) x ORDER BY x.start_at DESC LIMIT 30`, [id]);
-  return rows;
+  const out = { events: rows };
+  if (key === 'people') {
+    [out.certificates] = await db.execute(
+      `SELECT id, kind, name, DATE_FORMAT(expires_at, '%Y-%m-%d') AS expires_at, file_id FROM certificates
+        WHERE person_id = ? AND is_active = 1 ORDER BY expires_at IS NULL, expires_at`, [id]);
+    [out.equipment] = await db.execute(
+      "SELECT id, name, serial, category, status, DATE_FORMAT(assigned_at, '%Y-%m-%d') AS assigned_at FROM equipment WHERE person_id = ? AND is_active = 1 ORDER BY name", [id]);
+    [out.absences] = await db.execute(
+      `SELECT id, kind, status, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date
+         FROM absences WHERE person_id = ? AND status IN ('pedido','aprovado') AND end_date >= DATE_SUB(UTC_DATE(), INTERVAL 30 DAY)
+        ORDER BY start_date LIMIT 20`, [id]);
+  }
+  return out;
 }
 
 async function options(db, r) {

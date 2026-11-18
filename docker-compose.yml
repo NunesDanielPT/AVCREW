@@ -75,6 +75,8 @@ services:
     networks:
       - avcrew-internal
       - networkpi
+    volumes:
+      - avcrew-files:/data/files
     read_only: true
     tmpfs:
       - /tmp
@@ -91,3 +93,4 @@ networks:
 
 volumes:
   avcrew-db-data:
+  avcrew-files:

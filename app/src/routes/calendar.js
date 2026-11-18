@@ -73,7 +73,14 @@ router.get('/calendar', ah(async (req, res) => {
   }
 
   const bdays = manager ? await birthdays(req.tpool, r.fromDate, r.toDate) : me ? await birthdays(req.tpool, r.fromDate, r.toDate, me) : [];
-  res.json({ events, mine, birthdays: bdays, canManage: manager });
+  // Ausências: responsáveis vêem todas (aprovadas e pedidas); os restantes só as suas
+  const [absences] = await req.tpool.execute(
+    `SELECT a.id, a.person_id, CONCAT_WS(' ', p.first_name, p.last_name) AS person, a.kind, a.status,
+            DATE_FORMAT(a.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(a.end_date, '%Y-%m-%d') AS end_date
+       FROM absences a JOIN people p ON p.id = a.person_id
+      WHERE a.status IN ('pedido','aprovado') AND a.start_date <= ? AND a.end_date >= ? ${manager ? '' : 'AND a.person_id = ?'}
+      ORDER BY a.start_date LIMIT 1000`, manager ? [r.toDate, r.fromDate] : [r.toDate, r.fromDate, me || 0]);
+  res.json({ events, mine, birthdays: bdays, absences, canManage: manager });
 }));
 
 // Planeamento: pessoas × dias (só responsáveis)
@@ -99,7 +106,14 @@ router.get('/calendar/planning', ah(async (req, res) => {
         WHERE a.person_id IN (?) AND a.status IN ('solicitado','marcado') AND e.status <> 'cancelado'
           AND s.start_at <= ? AND s.end_at >= ? ORDER BY s.start_at`, [ids, r.to, r.from]);
   }
-  res.json({ people, items });
+  let absences = [];
+  if (ids.length) {
+    [absences] = await req.tpool.query(
+      `SELECT person_id, kind, status, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date
+         FROM absences WHERE person_id IN (?) AND status IN ('pedido','aprovado') AND start_date <= ? AND end_date >= ?`,
+      [ids, r.toDate, r.fromDate]);
+  }
+  res.json({ people, items, absences });
 }));
 
 // Painel

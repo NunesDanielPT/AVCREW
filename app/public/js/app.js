@@ -234,6 +234,31 @@
       const unread = ok ? data.items.filter((n) => !n.read_at).slice(0, 6) : [];
       body.append(listBody(unread.map((n) => linkItem(n.link || '#/painel', n.title, n.body)), 'Sem alertas pendentes. 👍'));
     } },
+    my_tasks: { title: 'As minhas tarefas', icon: '✅', desc: 'Tarefas por fazer atribuídas a si.', render: async (body) => {
+      const { ok, data } = await api('GET', '/api/tasks?scope=mine&status=open');
+      const rows = ok ? data.tasks.slice(0, 7) : [];
+      body.append(listBody(rows.map((t) => {
+        const late = t.due_date && t.due_date < localToday();
+        return linkItem('#/tarefas', t.title, [t.due_date ? `${late ? 'Atrasada · ' : 'até '}${shortDate(t.due_date)}` : '', t.event_code, t.priority === 'alta' ? 'prioridade alta' : ''].filter(Boolean).join(' · '),
+          late || t.priority === 'alta' ? 'err' : 'ok');
+      }), 'Nada por fazer. 👍'), el('p', {}, el('a', { href: '#/tarefas', class: 'link-btn' }, 'Ver tarefas ›')));
+    } },
+    absences: { title: 'Ausências', icon: '🏖', desc: 'Quem está ausente nos próximos 7 dias e pedidos por aprovar.', render: async (body) => {
+      const to = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+      const [cur, pend] = await Promise.all([
+        api('GET', `/api/absences?from=${localToday()}&to=${to}`),
+        isMgr() ? api('GET', '/api/absences?scope=pending') : Promise.resolve({ ok: false }),
+      ]);
+      const pendN = pend.ok ? pend.data.absences.filter((a) => a.person_id !== pend.data.myPersonId).length : 0;
+      const rows = cur.ok ? cur.data.absences.filter((a) => a.status === 'aprovado') : [];
+      body.append(pendN ? el('p', {}, el('a', { href: '#/ausencias', class: 'pill warn' }, `${pendN} pedido${pendN > 1 ? 's' : ''} por aprovar`)) : '',
+        listBody(rows.map((a) => linkItem('#/ausencias', a.person, `${a.kind} · ${shortDate(a.start_date)} → ${shortDate(a.end_date)}`, 'bday')), 'Ninguém ausente nos próximos 7 dias.'));
+    } },
+    instructions: { title: 'Instruções por confirmar', icon: '📋', desc: 'Instruções de serviço que ainda não confirmou ter lido.', render: async (body) => {
+      const { ok, data } = await api('GET', '/api/instructions');
+      const rows = ok ? data.instructions.filter((i) => !i.my_ack) : [];
+      body.append(listBody(rows.map((i) => linkItem('#/instrucoes', i.title, i.department || 'Todos', 'warn')), 'Todas as instruções foram lidas. 👍'));
+    } },
     tips: { title: 'Já sabia?', icon: '💡', desc: 'Dicas para tirar partido da plataforma.', render: async (body) => {
       let i = Math.floor(Math.random() * TIPS.length);
       const h = el('strong', {}); const p = el('p', { class: 'muted' });
@@ -247,8 +272,8 @@
   const available = () => Object.entries(WIDGETS).filter(([, w]) => !w.manager || isMgr()).map(([id]) => id);
   const defaultLayout = () => ({
     widgets: (isMgr()
-      ? ['welcome', 'shortcuts', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'declined', 'birthdays', 'alerts', 'tips']
-      : ['welcome', 'my_services', 'alerts', 'birthdays', 'tips']).filter((w) => available().includes(w)),
+      ? ['welcome', 'shortcuts', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'my_tasks', 'absences', 'declined', 'birthdays', 'alerts', 'tips']
+      : ['welcome', 'my_services', 'my_tasks', 'instructions', 'alerts', 'birthdays', 'tips']).filter((w) => available().includes(w)),
     wide: isMgr() ? ['welcome'] : ['welcome'],
   });
 
@@ -358,7 +383,7 @@
     if (f.type === 'select') return (f.options.find(([o]) => o === v) || [, v || ''])[1];
     if (f.type === 'date') {
       const txt = fmtDate(v);
-      if (v && /_due$/.test(f.name)) {
+      if (v && (f.expiry || /_due$/.test(f.name))) {
         const days = (new Date(v + 'T00:00:00') - new Date()) / 864e5;
         if (days < 0) return el('span', { class: 'pill off' }, txt);
         if (days < 30) return el('span', { class: 'pill warn' }, txt);
@@ -465,7 +490,7 @@
     if (f.type === 'select') return (f.options.find(([o]) => o === v) || [, v])[1];
     if (f.type === 'date') {
       const txt = fmtDate(v);
-      if (/_due$/.test(f.name)) {
+      if (f.expiry || /_due$/.test(f.name)) {
         const days = Math.ceil((new Date(v + 'T00:00:00') - new Date()) / 864e5);
         if (days < 0) return el('span', {}, txt, ' ', el('span', { class: 'pill off' }, 'expirado'));
         if (days <= 30) return el('span', {}, txt, ' ', el('span', { class: 'pill warn' }, `faltam ${days} dia${days === 1 ? '' : 's'}`));
@@ -485,6 +510,10 @@
         span.replaceChildren(o ? el('a', { href: `#/dados/${f.ref}/${v}` }, o.label) : `#${v}`);
       });
       return span;
+    }
+    if (f.type === 'file') {
+      const meta = record && record[`${f.name}__file`];
+      return meta ? el('a', { href: `/api/files/${v}`, target: '_blank', rel: 'noopener', class: 'file-chip' }, `📎 ${meta.original_name}`, el('small', {}, AV.fmtSize(meta.size))) : `#${v}`;
     }
     if (f.type === 'email') return el('a', { href: `mailto:${v}` }, v);
     if (f.type === 'tel') return el('a', { href: `tel:${String(v).replace(/[^0-9+]/g, '')}` }, v);
@@ -581,6 +610,28 @@
     view.append(rel);
     api('GET', `/api/r/${key}/${id}/related`).then(({ ok: k, data: d }) => {
       if (!k) { rel.remove(); return; }
+      if (key === 'people') {
+        const expiryPill = (dt) => {
+          if (!dt) return el('span', { class: 'pill' }, 'sem validade');
+          const days = Math.ceil((new Date(dt + 'T00:00:00') - new Date()) / 864e5);
+          return el('span', { class: 'pill ' + (days < 0 ? 'off' : days <= 30 ? 'warn' : 'on') }, `${days < 0 ? 'expirou' : 'até'} ${fmtDate(dt)}`);
+        };
+        const extra = el('div', { class: 'detail-grid' },
+          el('div', { class: 'card' }, el('div', { class: 'section-head' }, el('h3', {}, 'Certificados & formações'),
+            r.canEdit ? el('a', { class: 'link-btn', href: '#/dados/certificates/novo' }, '+ Novo') : ''),
+          d.certificates && d.certificates.length
+            ? el('div', { class: 'alert-list' }, ...d.certificates.map((c) => el('a', { href: `#/dados/certificates/${c.id}` }, el('strong', {}, c.name, ' ', expiryPill(c.expires_at)), el('small', {}, c.kind))))
+            : el('p', { class: 'muted' }, 'Nenhum registado.')),
+          el('div', { class: 'card' }, el('h3', {}, 'Equipamento atribuído'),
+            d.equipment && d.equipment.length
+              ? el('div', { class: 'alert-list' }, ...d.equipment.map((q) => el('a', { href: `#/dados/equipment/${q.id}` }, el('strong', {}, q.name), el('small', {}, [q.serial, q.category, q.assigned_at ? `desde ${fmtDate(q.assigned_at)}` : ''].filter(Boolean).join(' · ')))))
+              : el('p', { class: 'muted' }, 'Nenhum.')),
+          el('div', { class: 'card' }, el('h3', {}, 'Ausências'),
+            d.absences && d.absences.length
+              ? el('div', { class: 'alert-list' }, ...d.absences.map((a) => el('div', {}, el('strong', {}, `${fmtDate(a.start_date)} → ${fmtDate(a.end_date)}`), el('small', {}, `${a.kind}${a.status === 'pedido' ? ' · a aguardar aprovação' : ''}`))))
+              : el('p', { class: 'muted' }, 'Sem ausências próximas.')));
+        rel.after(extra);
+      }
       const canOpen = state.me.role.level >= 50;
       rel.replaceChildren(el('h3', {}, key === 'people' ? 'Serviços em eventos' : 'Eventos'),
         d.events.length
@@ -595,6 +646,7 @@
   }
 
   // ================= FORMULÁRIO GENÉRICO =================
+  let currentRecord = null; // registo em edição (para campos de ficheiro)
   function inputFor(f, value, disabled) {
     const id = 'f_' + f.name;
     const common = { id, name: f.name };
@@ -619,6 +671,31 @@
           input.value = value ? String(value) : '';
         });
         break;
+      }
+      case 'file': {
+        const hidden = el('input', { ...common, type: 'hidden' });
+        hidden.value = value ? String(value) : '';
+        const current = el('span', { class: 'muted' });
+        const meta = currentRecord && currentRecord[`${f.name}__file`];
+        const show = (m) => current.replaceChildren(m ? el('a', { href: `/api/files/${m.id}`, target: '_blank', rel: 'noopener', class: 'file-chip' }, `📎 ${m.original_name}`) : 'Nenhum ficheiro');
+        show(value && meta ? meta : null);
+        const picker = el('input', { type: 'file', hidden: '', accept: '.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx' });
+        const up = el('button', { type: 'button', class: 'ghost' }, value ? 'Substituir' : 'Carregar ficheiro');
+        const rm = el('button', { type: 'button', class: 'link-btn' }, 'Remover');
+        rm.hidden = !value;
+        up.addEventListener('click', () => picker.click());
+        picker.addEventListener('change', async () => {
+          const file = picker.files[0]; picker.value = '';
+          if (!file) return;
+          up.disabled = true; up.textContent = 'A carregar… 0%';
+          const r = await AV.upload(`/api/files?scope=record&name=${encodeURIComponent(file.name)}`, file, (p) => { up.textContent = `A carregar… ${p}%`; });
+          up.disabled = false; up.textContent = 'Substituir';
+          if (!r.ok) { toast(r.data.message); return; }
+          hidden.value = String(r.data.id); show(r.data); rm.hidden = false;
+        });
+        rm.addEventListener('click', () => { hidden.value = ''; show(null); rm.hidden = true; up.textContent = 'Carregar ficheiro'; });
+        if (disabled) { up.hidden = true; rm.hidden = true; }
+        return el('div', { class: 'field wide' }, el('label', {}, f.label), el('div', { class: 'toolbar file-field' }, hidden, current, up, rm, picker));
       }
       case 'rating': {
         const hidden = el('input', { ...common, type: 'hidden' });
@@ -698,6 +775,7 @@
       record = data.record;
     }
     const ro = !r.canEdit;
+    currentRecord = record;
     const backHref = id ? `#/dados/${key}/${id}` : `#/dados/${key}`;
     const back = el('a', { class: 'ghost', href: backHref }, '‹ Voltar');
     setTitle(id ? `Editar · ${record._title || r.singular}` : `Novo registo · ${r.singular}`, [back]);
@@ -1118,6 +1196,32 @@
       view.append(el('div', { class: 'card' }, el('h2', {}, 'Perfil'),
         el('p', { class: 'muted' }, 'A sua conta não está ligada a uma ficha de pessoa. Peça a um responsável para ligar a sua conta à sua ficha em Dados base › Pessoas.')));
     }
+
+    // Certificados e equipamento (só consulta)
+    if (prof.linked) {
+      view.append(el('div', { class: 'detail-grid' },
+        el('div', { class: 'card' }, el('h3', {}, 'Os meus certificados & formações'),
+          prof.certificates.length
+            ? el('div', { class: 'alert-list' }, ...prof.certificates.map((c) => el(c.file_id ? 'a' : 'div', c.file_id ? { href: `/api/files/${c.file_id}`, target: '_blank', rel: 'noopener' } : {},
+              el('strong', {}, c.name), el('small', {}, [c.issuer, c.expires_at ? `válido até ${fmtDate(c.expires_at)}` : 'sem validade', c.file_id ? '📎 ver documento' : ''].filter(Boolean).join(' · ')))))
+            : el('p', { class: 'muted' }, 'Nenhum registado. Os responsáveis registam-nos na sua ficha.')),
+        el('div', { class: 'card' }, el('h3', {}, 'Equipamento à minha guarda'),
+          prof.equipment.length
+            ? el('div', { class: 'alert-list' }, ...prof.equipment.map((q) => el('div', {}, el('strong', {}, q.name), el('small', {}, [q.serial, q.category, q.assigned_at ? `desde ${fmtDate(q.assigned_at)}` : ''].filter(Boolean).join(' · ')))))
+            : el('p', { class: 'muted' }, 'Nenhum.'))));
+    }
+
+    // Notificações por email
+    const prefRes = await api('GET', '/api/me/prefs/notify_email');
+    const notifyOn = !(prefRes.ok && prefRes.data.value && prefRes.data.value.enabled === false);
+    const cb = el('input', { type: 'checkbox' }); cb.checked = notifyOn;
+    cb.addEventListener('change', async () => {
+      const r = await api('PUT', '/api/me/prefs/notify_email', { value: { enabled: cb.checked } });
+      toast(r.ok ? (cb.checked ? 'Notificações por email ligadas' : 'Notificações por email desligadas') : r.data.message);
+    });
+    view.append(el('div', { class: 'card' }, el('h2', {}, 'Notificações'),
+      el('label', { class: 'switch' }, cb, 'Receber também por email (pedidos de serviço, ausências, tarefas, validades)'),
+      el('p', { class: 'muted' }, state.me.email ? `Enviadas para ${state.me.email}.` : 'A sua conta não tem email — peça a um responsável para o acrescentar.')));
 
     // Segurança
     const sessions = sesRes.ok ? sesRes.data.sessions : [];

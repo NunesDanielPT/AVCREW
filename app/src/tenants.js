@@ -176,6 +176,7 @@ async function deleteTenant(t) {
   await closeTenantPool(t.id);
   if (t.db_name) await provPool.query(`DROP DATABASE IF EXISTS \`${ident(t.db_name)}\``);
   if (t.db_user) await provPool.query(`DROP USER IF EXISTS '${ident(t.db_user)}'@'%'`);
+  require('./files').removeTenant(t.id); // ficheiros carregados (documentos, certificados…)
   // Mantém só o registo mínimo para auditoria; liberta o código para reutilização
   await pool.execute(
     `UPDATE tenants SET status = 'deleted', slug = ?, db_password_enc = NULL, nif = NULL, contact_email = NULL,
