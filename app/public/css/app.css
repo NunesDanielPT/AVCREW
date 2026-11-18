@@ -258,3 +258,64 @@ table.data { width: 100%; border-collapse: collapse; }
   .view { padding: 18px 16px 60px; }
   .top-actions .ghost { display: none; }
 }
+
+/* =========================================================
+   Eventos, serviços e escalas
+   ========================================================= */
+.spacer { flex: 1; }
+.grow { flex: 1; min-width: 0; }
+.section-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+.section-head h2 { margin: 0; }
+.ev-head .ev-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.ev-info > div { min-width: 0; overflow-wrap: anywhere; }
+.note-box { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); white-space: pre-wrap; }
+
+.svc { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-top: 12px; background: var(--surface-2); }
+.svc.sub { margin-left: 28px; border-left: 3px solid var(--accent); }
+.svc-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.svc-head .pill { margin-right: 6px; }
+.svc-count { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
+.svc-notes { margin-top: 6px; white-space: pre-wrap; }
+.svc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.people { display: grid; gap: 6px; margin-top: 10px; }
+.person-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
+.person-row.mine { border-color: var(--accent); }
+.avatar.sm { width: 30px; height: 30px; font-size: 12px; }
+.icon-btn { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--err); flex: none; }
+.icon-btn:hover { background: var(--err-soft); }
+.st-select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 600; font-size: 13px; }
+.st-select.on { color: var(--ok); } .st-select.warn { color: var(--warn); } .st-select.off { color: var(--err); }
+.add-row { margin-top: 12px; margin-bottom: 0; }
+.add-row select, .add-row input { padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+
+.inline-form { margin-top: 12px; padding: 16px; border-radius: 12px; border: 1px solid var(--accent); background: var(--surface); }
+.inline-form h3 { margin: 0 0 12px; font-size: 15px; }
+.inline-form .form-actions { position: static; background: none; padding-bottom: 0; flex-wrap: wrap; }
+.inline-form .form-actions input, .inline-form .form-actions select,
+.picker .toolbar input:not([type=checkbox]), .picker .toolbar select { padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+.picker .search { background-color: var(--surface-2); }
+.pick-list { display: grid; gap: 6px; max-height: 420px; overflow: auto; padding-right: 4px; }
+.pick { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; }
+.pick input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); flex: none; }
+.pick .pill { margin-left: 4px; }
+.pick.busy { border-color: var(--warn); }
+.pick.done { opacity: .6; cursor: default; }
+.conflict { color: var(--warn); font-size: 12.5px; margin-top: 3px; }
+
+.tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+.tab { padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; color: var(--muted); }
+.tab.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.my-svc { display: flex; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.card h2 + .my-svc { border-top: 0; }
+.my-svc.declined { opacity: .6; }
+.my-svc a { text-decoration: none; }
+.my-svc a:hover strong { color: var(--accent); }
+.my-date { width: 52px; flex: none; text-align: center; border-radius: 10px; background: var(--accent-soft); color: var(--accent); padding: 6px 0; line-height: 1.1; }
+.my-date strong { display: block; font-size: 20px; }
+.my-date span { font-size: 12px; text-transform: uppercase; }
+.my-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 700px) {
+  .my-svc { flex-wrap: wrap; }
+  .my-actions { width: 100%; justify-content: flex-start; padding-left: 66px; }
+  .svc.sub { margin-left: 12px; }
+}

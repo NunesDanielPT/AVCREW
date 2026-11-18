@@ -16,6 +16,7 @@ const adminRoutes = require('./routes/admin');
 const dataRoutes = require('./routes/data');
 const userRoutes = require('./routes/users');
 const notificationRoutes = require('./routes/notifications');
+const eventRoutes = require('./routes/events');
 const { startScheduler } = require('./notifications');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -105,6 +106,7 @@ app.get('/api/me', requireTenantAuth, (req, res) => {
 });
 app.use('/api/users', userRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api', eventRoutes);
 app.use('/api', dataRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
 

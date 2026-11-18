@@ -77,7 +77,7 @@ Guarde também a `DATA_ENCRYPTION_KEY` fora do servidor — sem ela, uma cópia 
 
 ## Próximas fases
 1. ✅ Dados base (pessoas, clientes, locais, viaturas) e gestão de utilizadores da empresa
-2. Eventos & serviços com escalas por departamento
+2. ✅ Eventos & serviços com escalas, viaturas por evento e "Os meus serviços" (aceitar/recusar)
 3. Calendário como página inicial (mensal/semanal/anual/barras; Moderação e Header vêem todas as datas)
 4. Documentos por evento, férias, tarefas, notificações
 5. 2FA para Super Admin e Admins

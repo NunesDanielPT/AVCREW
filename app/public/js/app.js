@@ -17,6 +17,7 @@
     const d = new Date(String(v).length === 10 ? v + 'T00:00:00' : v);
     return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('pt-PT');
   };
+  const localToday = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const fmtDateTime = (v) => (v ? new Date(v).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : '—');
   const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((s) => s[0].toUpperCase()).join('');
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
@@ -119,6 +120,9 @@
     [/^utilizadores$/, usersView],
     [/^conta$/, accountView],
   ];
+  // Módulos extra (ex.: events.js) registam as suas rotas aqui
+  const ctx = { el, api, $, view, state, setTitle, toast, errorBox, fmtDate, fmtDateTime, debounce, getOptions, ensureDatalist, initials, loadNotifications };
+  for (const ext of window.AV_EXT || []) routes.push(...ext(ctx));
   async function route() {
     const path = location.hash.replace(/^#\/?/, '');
     closeMenu();
@@ -156,6 +160,22 @@
       api('GET', `/api/r/${key}?f_is_active=1`).then(({ ok, data }) => { tile.querySelector('.n').textContent = ok ? data.total : '—'; });
     }
 
+    const mine = el('div', { class: 'card' }, el('h2', {}, 'Os meus próximos serviços'), el('p', { class: 'muted' }, 'A carregar…'));
+    view.append(mine);
+    api('GET', `/api/my/services?today=${localToday()}`).then(({ ok, data }) => {
+      if (!ok || !data.linked) { mine.remove(); return; }
+      const pending = data.items.filter((i) => i.status === 'solicitado').length;
+      const next = data.items.filter((i) => i.status !== 'rejeitado').slice(0, 5);
+      mine.replaceChildren(el('h2', {}, 'Os meus próximos serviços'),
+        pending ? el('p', {}, el('a', { href: '#/meus-servicos', class: 'pill warn' }, `${pending} pedido${pending > 1 ? 's' : ''} à espera da sua resposta`)) : '',
+        next.length
+          ? el('div', { class: 'alert-list' }, ...next.map((i) => el('a', { href: `#/eventos/${i.event_id}` },
+            el('strong', {}, `${fmtDateTime(i.start_at)} · ${i.event_title}`),
+            el('small', {}, `${i.service_title || i.kind}${i.department ? ' · ' + i.department : ''}${i.location ? ' · ' + i.location : ''}`))))
+          : el('p', { class: 'muted' }, 'Sem serviços marcados.'),
+        el('p', {}, el('a', { href: '#/meus-servicos', class: 'link-btn' }, 'Ver todos ›')));
+    });
+
     const alerts = el('div', { class: 'card' }, el('h2', {}, 'Alertas'), el('p', { class: 'muted' }, 'A carregar…'));
     view.append(alerts);
     api('GET', '/api/notifications').then(({ ok, data }) => {
@@ -169,9 +189,7 @@
       el('h2', {}, 'A caminho'),
       el('p', { class: 'muted' }, 'Os próximos módulos da plataforma:'),
       el('ul', { class: 'roadmap' },
-        el('li', {}, 'Eventos & serviços com escalas por departamento'),
         el('li', {}, 'Calendário (anual, mensal, semanal, barras e planeamento)'),
-        el('li', {}, 'Os meus serviços — aceitar ou recusar escalas'),
         el('li', {}, 'Painel com widgets: aniversários, aprovações, tarefas, ausências'))));
   }
 

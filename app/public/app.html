@@ -20,10 +20,10 @@
         <div class="nav-sec">Geral</div>
         <a href="#/" data-route="">Painel</a>
         <span class="soon">Calendário</span>
-        <span class="soon">Os meus serviços</span>
+        <a href="#/meus-servicos" data-route="meus-servicos">Os meus serviços</a>
 
-        <div class="nav-sec">Operação</div>
-        <span class="soon">Eventos &amp; serviços</span>
+        <div class="nav-sec" data-min-level="50">Operação</div>
+        <a href="#/eventos" data-route="eventos" data-min-level="50">Eventos &amp; serviços</a>
 
         <div class="nav-sec" data-need="dados">Dados base</div>
         <a href="#/dados/people" data-route="dados/people" data-res="people">Pessoas</a>
@@ -69,6 +69,7 @@
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
   <script src="/static/js/common.js"></script>
+  <script src="/static/js/events.js"></script>
   <script src="/static/js/app.js"></script>
 </body>
 </html>
