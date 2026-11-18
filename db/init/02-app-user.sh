@@ -1,7 +1,8 @@
 #!/bin/bash
 # Cria o utilizador da aplicação com o MÍNIMO de privilégios necessários.
 # Sem DROP, sem ALTER, sem CREATE, sem GRANT. O audit_log é só INSERT/SELECT.
-set -euo pipefail
+# NOTA: este ficheiro é "sourced" pelo entrypoint do MySQL — não usar `set -u` aqui,
+# porque contamina o entrypoint e faz o arranque falhar.
 
 if [[ -z "${APP_DB_USER:-}" || -z "${APP_DB_PASSWORD:-}" ]]; then
   echo "[avcrew] ERRO: APP_DB_USER e APP_DB_PASSWORD são obrigatórios." >&2
