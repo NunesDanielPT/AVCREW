@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AVCREW — Organização de equipas e eventos audiovisuais</title>
+  <meta name="description" content="AVCREW é a plataforma para empresas de audiovisuais organizarem eventos, equipas técnicas, freelancers, veículos e documentação num só lugar.">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/landing.css">
+</head>
+<body class="landing">
+
+  <header class="nav">
+    <a href="/" class="brand small">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <strong>AV<span>CREW</span></strong>
+    </a>
+    <nav class="nav-links" aria-label="Secções">
+      <a href="#funcionalidades">Funcionalidades</a>
+      <a href="#como-funciona">Como funciona</a>
+      <a href="#seguranca">Segurança</a>
+    </nav>
+    <a href="/login" class="btn btn-primary">Área de Cliente</a>
+  </header>
+
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">Plataforma para empresas de audiovisuais</p>
+      <h1>Cada evento, cada técnico, <em>no sítio certo.</em></h1>
+      <p class="lead">
+        O AVCREW junta num só lugar tudo o que a sua empresa precisa para pôr um evento de pé:
+        equipas, freelancers, viaturas, clientes, projectos e fichas técnicas, com acesso
+        controlado por departamento.
+      </p>
+      <div class="hero-cta">
+        <a href="/login" class="btn btn-primary btn-lg">Entrar na Área de Cliente</a>
+        <a href="#funcionalidades" class="btn btn-ghost btn-lg">Saber mais</a>
+      </div>
+    </div>
+
+    <div class="hero-visual" aria-hidden="true">
+      <div class="event-card">
+        <div class="ec-head">
+          <span class="ec-id">EV-2026-0142</span>
+          <span class="ec-status">Confirmado</span>
+        </div>
+        <h3>Gala Anual — Centro de Congressos</h3>
+        <p class="ec-meta">14 Dez · Montagem 08:00 · Show 21:00</p>
+        <ul class="ec-depts">
+          <li><span class="dot d-audio"></span>Áudio <b>4</b></li>
+          <li><span class="dot d-luz"></span>Iluminação <b>3</b></li>
+          <li><span class="dot d-video"></span>Vídeo <b>2</b></li>
+          <li><span class="dot d-cam"></span>Câmaras <b>3</b></li>
+          <li><span class="dot d-estr"></span>Estruturas <b>5</b></li>
+          <li><span class="dot d-mot"></span>Motoristas <b>2</b></li>
+        </ul>
+        <div class="ec-foot">
+          <span>2 viaturas</span><span>6 documentos</span><span>19 pessoas</span>
+        </div>
+      </div>
+      <div class="glow"></div>
+    </div>
+  </section>
+
+  <section id="funcionalidades" class="section">
+    <h2>Tudo o que um evento precisa</h2>
+    <p class="section-lead">Da proposta à desmontagem, toda a gente sabe onde tem de estar e com o quê.</p>
+
+    <div class="grid">
+      <article class="feature">
+        <div class="ico">◎</div>
+        <h3>Eventos</h3>
+        <p>Cada evento tem nome e ID único, local, datas, cliente e horários de montagem, show e desmontagem.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">◈</div>
+        <h3>Equipas por departamento</h3>
+        <p>Escale técnicos de Áudio, Iluminação, Vídeo, Câmaras, Estruturas e Motoristas para cada evento.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">◉</div>
+        <h3>Base de dados da empresa</h3>
+        <p>Funcionários e freelancers num só registo, com contactos e especialidades, prontos a escalar.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">▣</div>
+        <h3>Clientes</h3>
+        <p>Ficha de cliente com NIF, morada, contactos e histórico de eventos. Os clientes não acedem à plataforma.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">▤</div>
+        <h3>Projectos e fichas técnicas</h3>
+        <p>Rider, plantas, projectos e fichas técnicas dentro do evento, visíveis só para os departamentos certos.</p>
+      </article>
+      <article class="feature">
+        <div class="ico">▶</div>
+        <h3>Viaturas e logística</h3>
+        <p>Associe as viaturas e os motoristas a cada evento e saiba sempre o que sai e para onde.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="como-funciona" class="section alt">
+    <h2>Como funciona</h2>
+    <ol class="steps">
+      <li>
+        <span class="num">1</span>
+        <h3>Crie o evento</h3>
+        <p>Defina nome, local, datas e cliente. O AVCREW atribui um ID ao evento.</p>
+      </li>
+      <li>
+        <span class="num">2</span>
+        <h3>Monte a equipa</h3>
+        <p>Escolha funcionários e freelancers da base de dados e distribua-os pelos departamentos.</p>
+      </li>
+      <li>
+        <span class="num">3</span>
+        <h3>Partilhe a informação</h3>
+        <p>Carregue projectos e fichas técnicas. Cada pessoa vê apenas o que é do seu departamento.</p>
+      </li>
+    </ol>
+
+    <div class="roles">
+      <h3>Perfis de acesso</h3>
+      <div class="role-list">
+        <span>Super Admin</span><span>Admin</span><span>Moderação</span>
+        <span>Header</span><span>Funcionário</span><span>Freelancer</span>
+      </div>
+      <p>Cada perfil tem permissões próprias. Moderação e Headers gerem pessoas e clientes; funcionários e freelancers vêem os eventos onde estão escalados.</p>
+    </div>
+  </section>
+
+  <section id="seguranca" class="section">
+    <h2>Segurança em primeiro lugar</h2>
+    <p class="section-lead">Os dados da sua empresa, da sua equipa e dos seus clientes ficam protegidos.</p>
+    <ul class="sec-list">
+      <li><b>Alojamento próprio</b> — os dados ficam nos servidores da empresa, não em terceiros.</li>
+      <li><b>Passwords cifradas</b> com Argon2id e bloqueio automático contra tentativas de intrusão.</li>
+      <li><b>Acesso por perfil</b> — cada pessoa só vê aquilo que lhe compete.</li>
+      <li><b>Registo de auditoria</b> — todas as entradas e alterações ficam registadas.</li>
+    </ul>
+  </section>
+
+  <section class="cta-band">
+    <h2>Já faz parte da equipa?</h2>
+    <a href="/login" class="btn btn-primary btn-lg">Entrar na Área de Cliente</a>
+  </section>
+
+  <footer class="foot">
+    <span>© <span id="year">2026</span> AVCREW</span>
+    <a href="/login">Área de Cliente</a>
+  </footer>
+</body>
+</html>

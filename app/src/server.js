@@ -99,7 +99,7 @@ const page = (file) => (req, res) => res.sendFile(path.join(PUBLIC, file));
 const pageAuthOnly = (file) => (req, res) =>
   req.session && req.session.userId ? res.sendFile(path.join(PUBLIC, file)) : res.redirect('/login');
 
-app.get('/', (req, res) => res.redirect(req.session && req.session.userId ? '/app' : '/login'));
+app.get('/', page('index.html')); // página pública de apresentação
 app.get('/login', (req, res) =>
   req.session && req.session.userId ? res.redirect('/app') : page('login.html')(req, res));
 app.get('/app', pageAuthOnly('app.html'));
