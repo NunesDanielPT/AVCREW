@@ -125,7 +125,8 @@ app.get('/admin/login', platformHostOnly, (req, res) =>
 app.get('/admin', platformHostOnly, onlyIf('platform', 'admin.html', '/admin/login'));
 app.get('/admin/alterar-password', platformHostOnly, onlyIf('platform', 'change-password.html', '/admin/login'));
 
-app.use('/static', express.static(PUBLIC, { index: false, dotfiles: 'deny', maxAge: '1h' }));
+// maxAge 0 + ETag: o browser confirma sempre se há versão nova (actualizações aparecem logo)
+app.use('/static', express.static(PUBLIC, { index: false, dotfiles: 'deny', maxAge: 0, etag: true }));
 app.use((req, res) => res.status(404).send('Não encontrado'));
 
 app.use((err, req, res, next) => {
