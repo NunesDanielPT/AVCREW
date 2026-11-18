@@ -46,6 +46,13 @@
       const { ok, data } = await AV.api('POST', '/api/auth/login', body);
       if (ok) {
         if (body.company) { try { localStorage.setItem('avcrew_company', body.company); } catch { /* ignorar */ } }
+        // Pede ao browser para guardar a password (Chrome/Android/Edge; os outros usam a detecção normal do formulário)
+        if (window.PasswordCredential && window.isSecureContext && !data.mustChangePassword) {
+          try {
+            const cred = new window.PasswordCredential({ id: body.username, password: body.password, name: body.username });
+            await Promise.race([navigator.credentials.store(cred), new Promise((r) => setTimeout(r, 2500))]);
+          } catch { /* o utilizador pode recusar */ }
+        }
         location.href = data.mustChangePassword ? '/alterar-password' : '/app';
         return;
       }

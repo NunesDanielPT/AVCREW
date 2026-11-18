@@ -89,7 +89,7 @@ async function clockOptions(req, personId, now) {
         AND s.start_at < DATE_ADD(?, INTERVAL 1 DAY) AND s.end_at > DATE_SUB(?, INTERVAL 1 DAY)
       ORDER BY ABS(TIMESTAMPDIFF(MINUTE, s.start_at, ?)) LIMIT 20`, [personId, now, now, now]);
   const [vehicles] = await req.tpool.execute(
-    `SELECT DISTINCT v.id AS vehicle_id, v.name, v.plate, e.id AS event_id, e.code, e.title
+    `SELECT v.id AS vehicle_id, v.name, v.plate, e.id AS event_id, e.code, e.title, e.start_at
        FROM event_vehicles ev JOIN vehicles v ON v.id = ev.vehicle_id JOIN events e ON e.id = ev.event_id
       WHERE ev.driver_person_id = ? AND v.is_active = 1 AND e.status <> 'cancelado'
         AND e.start_at < DATE_ADD(?, INTERVAL 1 DAY) AND e.end_at > DATE_SUB(?, INTERVAL 1 DAY)

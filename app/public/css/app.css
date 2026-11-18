@@ -667,3 +667,66 @@ th.sorted { color: var(--accent); }
 /* Notificações no telemóvel */
 .push-card { border-color: var(--accent); }
 .push-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* ===== Telemóvel: barra de navegação em baixo (experiência de app) ===== */
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.tabbar[hidden] { display: none; }
+.tabbar a, .tabbar button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 58px; color: var(--muted); text-decoration: none; background: none; border: 0; font: inherit; font-size: 11px; cursor: pointer; }
+.tabbar .tb-i { font-size: 21px; line-height: 1; }
+.tabbar a.active { color: var(--accent); font-weight: 700; }
+.tabbar a.active::before { content: ''; position: absolute; top: 0; left: 25%; right: 25%; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent); }
+.tabbar .badge { position: absolute; top: 5px; left: calc(50% + 6px); min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 17px; text-align: center; }
+body.m .main { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+body.m .burger { display: none !important; }
+body.m .top { position: sticky; top: 0; z-index: 30; background: var(--bg); padding-top: max(10px, env(safe-area-inset-top)); }
+body.m .top h1 { font-size: 18px; }
+body.m .view { padding: 12px; }
+body.m .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+body.m .side { z-index: 50; }
+body.m .clock-card .btn.big { min-height: 56px; }
+
+/* Aprovar */
+.appr-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.appr-row:last-child { border-bottom: 0; }
+.appr-val { white-space: nowrap; }
+.appr-btns { display: flex; gap: 6px; }
+.appr-btns .btn, .appr-btns .ghost { min-width: 42px; min-height: 38px; }
+.block { display: block; }
+
+/* Ajuda */
+.help-head .search { width: 100%; margin: 8px 0; }
+.help-progress { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.help-progress .vac-bar { flex: 1 1 160px; }
+.help-progress .vac-bar .fill { display: block; height: 100%; width: var(--w, 0); background: var(--ok); }
+details.guide { padding: 0; }
+details.guide > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px 16px; cursor: pointer; font-weight: 600; }
+details.guide > summary::-webkit-details-marker { display: none; }
+details.guide > summary::after { content: '›'; margin-left: auto; font-size: 20px; color: var(--muted); transition: transform .15s; }
+details.guide[open] > summary::after { transform: rotate(90deg); }
+details.guide .g-ic { font-size: 20px; width: 28px; text-align: center; }
+details.guide.done .g-title { color: var(--muted); }
+details.guide .steps { margin: 0 16px 10px 42px; padding: 0; display: grid; gap: 8px; line-height: 1.45; }
+details.guide .check { margin: 4px 16px 14px 42px; }
+.roles-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.role-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.role-card.is-me { border-color: var(--accent); background: var(--accent-soft); }
+.role-card p { margin: 6px 0 0; font-size: 13px; }
+.role-card small { margin-left: 6px; }
+.perm-matrix th.c, .perm-matrix td.c { text-align: center; width: 84px; }
+.perm-matrix th.is-me, .perm-matrix td.is-me { background: var(--accent-soft); }
+.perm-matrix td { white-space: normal; max-width: none; }
+.perm-matrix tr.grp td { background: var(--surface-2); font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: .5px; }
+.perm-matrix .note { display: block; margin-top: 2px; }
+.pm { display: inline-block; min-width: 22px; font-weight: 700; }
+.pm.yes { color: var(--ok); } .pm.own { color: var(--warn); font-size: 12px; text-transform: uppercase; letter-spacing: .3px; } .pm.no { color: var(--muted); opacity: .6; }
+.help-legend .pm { min-width: 0; margin-right: 2px; }
+.role-intro { margin-bottom: 8px; }
+.role-group h3 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.role-item { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.role-item.no { opacity: .55; }
+.role-item .note { display: block; }
+@media print { details.guide { break-inside: avoid; } details.guide:not([open]) .steps { display: grid; } .tabbar { display: none !important; } }
+.perm-details > summary { cursor: pointer; padding: 4px 0; }
+body.m .side:not(.open) { visibility: hidden; }

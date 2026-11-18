@@ -33,10 +33,40 @@
     if (tab === 'registos') return logsView(query);
     if (tab === 'email') return settingsView();
     if (tab === 'conta') return accountView();
+    if (tab === 'ajuda') return helpView();
     if (tab === 'empresas' && id) return companyView(Number(id));
     return companiesView();
   }
   window.addEventListener('hashchange', route);
+
+  // ---------- Ajuda: tutorial do painel e o que cada grupo pode fazer nas empresas ----------
+  function helpView() {
+    const H = window.AV_HELP;
+    if (!H) return;
+    const guide = (g, open) => {
+      const d = el('details', { class: 'panel help-guide' }, el('summary', {}, `${g.icon}  ${g.title}`), el('ol', {}, ...g.steps.map((x) => el('li', {}, x))));
+      if (open) d.open = true;
+      return d;
+    };
+    const roles = el('section', { class: 'panel' }, el('h3', {}, 'Os grupos dentro de cada empresa'),
+      el('div', { class: 'help-roles' }, ...H.ROLES.map((r) => el('div', {}, el('strong', {}, `${r.name} `), el('span', { class: 'sub' }, `nível ${r.level}`), el('p', {}, r.desc)))));
+    const thead = el('thead', {}, el('tr', {}, el('th', {}, 'O quê'), ...H.ROLES.map((r) => el('th', { class: 'c' }, r.name))));
+    const tbody = el('tbody');
+    for (const g of H.MATRIX) {
+      tbody.append(el('tr', { class: 'grp' }, el('td', { colspan: String(H.ROLES.length + 1) }, g.area)));
+      for (const [label, vals, note] of g.items) {
+        tbody.append(el('tr', {}, el('td', {}, label, note ? el('div', { class: 'sub' }, note) : ''), ...vals.map((x) => el('td', { class: 'c' }, el('span', { class: `pm ${x}` }, H.MARK[x])))));
+      }
+    }
+    const matrix = el('section', { class: 'panel' }, el('div', { class: 'panel-head' }, el('h3', {}, 'O que cada grupo pode fazer'),
+      el('button', { class: 'btn-sm', onclick: () => window.print() }, '🖨 Imprimir')),
+      el('p', { class: 'sub' }, '✔ pode · parcial = só o que é seu / com limites (ver nota) · — não pode'),
+      el('div', { class: 'table-wrap' }, el('table', { class: 'list perm-matrix' }, thead, tbody)));
+    view.append(el('section', { class: 'panel' }, el('h2', {}, 'Ajuda do Super Admin'), el('p', { class: 'sub' }, 'Guias rápidos para ir relembrando. Toque num tema para ver os passos.')),
+      ...H.SUPERADMIN.map((g, i) => guide(g, i === 0)), roles, matrix,
+      el('section', { class: 'panel' }, el('h3', {}, 'Tutorial das empresas (o que os utilizadores vêem)'),
+        ...H.GUIDES.map((g) => guide({ ...g, title: `${g.title}${g.minLevel >= 50 ? ` — ${H.ROLES.find((r) => r.level === g.minLevel)?.name || ''}+` : ''}` }, false))));
+  }
 
   // Painel com credenciais (mostrado uma vez)
   function credsCard(title, d, loginUrl, emailResult) {

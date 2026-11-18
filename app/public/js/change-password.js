@@ -6,6 +6,7 @@
   document.getElementById('logout').addEventListener('click', AV.logout);
 
   const me = await AV.api('GET', AV.apiBase + '/me');
+  if (me.ok) document.getElementById('pw-user').value = me.data.username || '';
   if (me.ok && me.data.mustChangePassword) {
     document.getElementById('intro').textContent =
       'Por segurança, defina uma nova password antes de continuar.';

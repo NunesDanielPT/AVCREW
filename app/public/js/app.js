@@ -54,6 +54,8 @@
   if (!me.ok) return;
   if (me.data.mustChangePassword) { location.href = '/alterar-password'; return; }
   state.me = me.data;
+  buildTabbar(); applyMode();
+  window.matchMedia('(max-width: 760px)').addEventListener('change', applyMode);
   // Telemóvel: confirma o registo das notificações deste dispositivo (se já autorizou)
   if (window.AV_PWA_PUSH) setTimeout(() => window.AV_PWA_PUSH.sync(), 2500);
   const metaRes = await api('GET', '/api/meta');
@@ -102,6 +104,22 @@
     try { localStorage.setItem('avcrew_theme', t); } catch { /* ignorar */ }
   });
   const closeMenu = () => { $('side').classList.remove('open'); $('scrim').classList.remove('open'); };
+
+  // ---------- Telemóvel: experiência própria (barra de navegação em baixo) ----------
+  function buildTabbar() {
+    const bar = $('tabbar');
+    const mgr = state.me.role.level >= 50;
+    const items = mgr
+      ? [['hoje', '⏱', 'Hoje'], ['calendario', '📅', 'Calendário'], ['aprovar', '✔', 'Aprovar'], ['eventos', '🎤', 'Eventos']]
+      : [['hoje', '⏱', 'Hoje'], ['meus-servicos', '🗓', 'Serviços'], ['despesas', '🧾', 'Despesas'], ['ausencias', '🏖', 'Férias']];
+    bar.replaceChildren(...items.map(([r, ic, t]) => el('a', { href: `#/${r}`, 'data-route': r }, el('span', { class: 'tb-i' }, ic), el('span', { class: 'tb-l' }, t))),
+      el('button', { type: 'button', class: 'more', onclick: () => { $('side').classList.add('open'); $('scrim').classList.add('open'); } }, el('span', { class: 'tb-i' }, '☰'), el('span', { class: 'tb-l' }, 'Mais')));
+  }
+  function applyMode() {
+    const m = window.matchMedia('(max-width: 760px)').matches;
+    document.body.classList.toggle('m', m);
+    $('tabbar').hidden = !m;
+  }
   $('burger').addEventListener('click', () => { $('side').classList.add('open'); $('scrim').classList.add('open'); });
   $('scrim').addEventListener('click', closeMenu);
 
@@ -120,14 +138,15 @@
     }
     for (const [k, v] of Object.entries(extra)) if (!counts[k]) counts[k] = v;
     let any = 0;
-    document.querySelectorAll('#nav a[data-route]').forEach((a) => {
+    counts.aprovar = (counts.horas || 0) + (counts.despesas || 0) + (counts.ausencias || 0);
+    document.querySelectorAll('#nav a[data-route], #tabbar a[data-route]').forEach((a) => {
       const key = a.dataset.route.split('/')[0];
       let b = a.querySelector('.badge');
       const n = counts[key] || 0;
       if (!n) { if (b) b.remove(); return; }
       if (!b) { b = el('span', { class: 'badge' }); a.append(b); }
       b.textContent = n > 99 ? '99+' : String(n);
-      any += n;
+      if (a.closest('#nav')) any += n;
     });
     const burger = $('burger');
     if (burger) {
@@ -193,7 +212,7 @@
     const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
     state.query = new URLSearchParams(qs || '');
     closeMenu();
-    document.querySelectorAll('#nav a, .me').forEach((a) => {
+    document.querySelectorAll('#nav a, #tabbar a, .me').forEach((a) => {
       const r = a.dataset.route;
       a.classList.toggle('active', r !== undefined && (r === path || (r && path.startsWith(r + '/'))));
     });
@@ -935,7 +954,11 @@
 
     const panel = el('div');
     const box = el('div');
-    view.append(permissionsHelp());
+    // Quadro de permissões: a mesma fonte da página de Ajuda (fica sempre igual)
+    if (window.AV_HELP_VIEW) {
+      view.append(el('details', { class: 'card perm-details' }, el('summary', {}, el('strong', {}, '🔐 O que cada perfil pode fazer'), ' ',
+        el('a', { href: '#/ajuda?tab=permissoes', class: 'link-btn' }, 'abrir na Ajuda ›')), window.AV_HELP_VIEW.matrixView(state.me.role.level, { defaultRole: 'all' })));
+    } else view.append(permissionsHelp());
     view.append(el('p', { class: 'muted' },
       'Quem tem conta consegue entrar na plataforma. Pode dar acesso a uma pessoa dos Dados base (recomendado) ou criar uma conta avulsa.',
       state.me.role.level >= 80 ? el('span', {}, ' O texto do email de boas-vindas edita-se em ', el('a', { href: '#/definicoes' }, 'Definições'), '.') : ''), panel, box);

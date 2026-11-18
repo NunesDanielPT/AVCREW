@@ -887,6 +887,64 @@ window.AV_EXT.push((ctx) => {
         }))));
   }
 
+  // ---------------- Aprovar (tudo o que está pendente num só ecrã; pensado para o telemóvel) ----------------
+  async function approveView() {
+    setTitle('Aprovar');
+    if (!isMgr()) { view.append(errorBox('Só para responsáveis.')); return; }
+    const hBox = el('div', { class: 'card' }); const xBox = el('div', { class: 'card' }); const aBox = el('div', { class: 'card' });
+    const formBox = el('div');
+    view.append(formBox, hBox, xBox, aBox);
+    const note = () => { const n = window.prompt('Motivo (enviado à pessoa):'); return n; };
+
+    async function loadH() {
+      const { ok, data } = await api('GET', '/api/time?scope=pending');
+      if (!ok) { hBox.replaceChildren(errorBox(data.message)); return; }
+      const list = data.entries.filter((t) => t.person_id !== data.myPersonId || lvl() >= 80);
+      const total = list.reduce((sum, t) => sum + t.minutes, 0);
+      hBox.replaceChildren(el('div', { class: 'section-head' }, el('h2', {}, `⏱ Horas (${list.length})`),
+        list.length ? el('button', { class: 'btn sm', onclick: async () => {
+          if (!window.confirm(`Aprovar ${list.length} registo(s), ${hm(total)} no total?`)) return;
+          const r = await api('POST', '/api/time/decide', { ids: list.map((t) => t.id), approve: true }); toast(r.ok ? `${r.data.count} aprovado(s)` : r.data.message); loadH(); ctx.loadNotifications();
+        } }, '✔ Aprovar todas') : ''),
+        list.length ? el('div', {}, ...list.slice(0, 60).map((t) => el('div', { class: 'appr-row' },
+          el('div', { class: 'grow' }, el('strong', {}, t.person), el('small', { class: 'muted' }, ` ${fmtD(t.start_at).slice(0, 5)} ${fmtT(t.start_at)}–${fmtT(t.end_at)} · ${t.activity ? ACT_LABEL[t.activity] : KIND_T[t.kind]}${t.event_code ? ' · ' + t.event_code : ''}`),
+            t.planned_start ? el('small', { class: 'muted block' }, `Planeado ${fmtT(t.planned_start)}–${fmtT(t.planned_end)}`) : '', t.note ? el('small', { class: 'block' }, `“${t.note}”`) : ''),
+          el('strong', { class: 'appr-val' }, hm(t.minutes)),
+          el('div', { class: 'appr-btns' },
+            el('button', { class: 'btn sm', 'aria-label': 'Aprovar', onclick: async () => { const r = await api('POST', '/api/time/decide', { ids: [t.id], approve: true }); toast(r.ok ? 'Aprovado' : r.data.message); loadH(); } }, '✔'),
+            el('button', { class: 'ghost sm', 'aria-label': 'Recusar', onclick: async () => { const n = note(); if (n === null) return; const r = await api('POST', '/api/time/decide', { ids: [t.id], approve: false, note: n }); toast(r.ok ? 'Recusado' : r.data.message); loadH(); } }, '✖')))))
+          : el('p', { class: 'muted' }, 'Nada por aprovar. 👍'));
+    }
+    async function loadX() {
+      const { ok, data } = await api('GET', '/api/expenses?scope=pending');
+      if (!ok) { xBox.replaceChildren(errorBox(data.message)); return; }
+      const list = data.expenses.filter((x) => x.person_id !== data.myPersonId || lvl() >= 80);
+      xBox.replaceChildren(el('div', { class: 'section-head' }, el('h2', {}, `🧾 Despesas (${list.length})`),
+        list.length ? el('button', { class: 'btn sm', onclick: async () => {
+          if (!window.confirm(`Aprovar ${list.length} despesa(s), ${eur(list.reduce((sum, x) => sum + x.amount, 0))}?`)) return;
+          const r = await api('POST', '/api/expenses/decide-bulk', { ids: list.map((x) => x.id), approve: true }); toast(r.ok ? `${r.data.count} aprovada(s)` : r.data.message); loadX();
+        } }, '✔ Aprovar todas') : ''),
+        list.length ? el('div', {}, ...list.slice(0, 60).map((x) => expenseRow(x, data, loadX, (y) => expenseForm(formBox, y, loadX), true)))
+          : el('p', { class: 'muted' }, 'Nada por aprovar. 👍'));
+    }
+    async function loadA() {
+      const { ok, data } = await api('GET', '/api/absences?scope=pending');
+      if (!ok) { aBox.replaceChildren(errorBox(data.message)); return; }
+      const list = data.absences.filter((a) => a.person_id !== data.myPersonId || lvl() >= 80);
+      const K = Object.fromEntries(data.kinds);
+      aBox.replaceChildren(el('h2', {}, `🏖 Férias e ausências (${list.length})`),
+        list.length ? el('div', {}, ...list.map((a) => el('div', { class: 'appr-row' },
+          el('div', { class: 'grow' }, el('strong', {}, a.person), el('small', { class: 'muted' }, ` ${K[a.kind] || a.kind}`),
+            el('small', { class: 'block' }, a.start_date === a.end_date ? fmtD(a.start_date) : `${fmtD(a.start_date)} → ${fmtD(a.end_date)}`, ` · ${a.half_day ? '½' : a.workdays} dia(s) úteis`),
+            a.note ? el('small', { class: 'block muted' }, `“${a.note}”`) : ''),
+          el('div', { class: 'appr-btns' },
+            el('button', { class: 'btn sm', onclick: async () => { const r = await api('POST', `/api/absences/${a.id}/decide`, { approve: true }); toast(r.ok ? 'Aprovado' : r.data.message); loadA(); } }, '✔'),
+            el('button', { class: 'ghost sm', onclick: async () => { const n = note(); if (n === null) return; const r = await api('POST', `/api/absences/${a.id}/decide`, { approve: false, note: n }); toast(r.ok ? 'Recusado' : r.data.message); loadA(); } }, '✖')))))
+          : el('p', { class: 'muted' }, 'Nada por aprovar. 👍'));
+    }
+    loadH(); loadX(); loadA();
+  }
+
   // ---------------- Página: Estatísticas ----------------
   function bars(rows, { valueFmt = (v) => num(v), labelFmt = (k) => k } = {}) {
     if (!rows.length) return el('p', { class: 'muted' }, 'Sem dados.');
@@ -1023,6 +1081,7 @@ window.AV_EXT.push((ctx) => {
   window.AV_MONEY = { timeForm, clockCard, costsCard, kmForm, hm, eventMoneyCard, expenseQuick, pushCard };
   return [
     [/^hoje$/, todayView],
+    [/^aprovar$/, approveView],
     [/^horas$/, hoursView],
     [/^despesas$/, expensesView],
     [/^faturacao$/, billingView],

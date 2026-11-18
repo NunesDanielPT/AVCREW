@@ -2,7 +2,7 @@
 <html lang="pt-PT" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>AVCREW</title>
   <link rel="stylesheet" href="/static/css/app.css">
@@ -56,6 +56,8 @@
         <a href="#/instrucoes" data-route="instrucoes">Instruções de serviço</a>
         <a href="#/utilizadores" data-route="utilizadores" data-min-level="50">Utilizadores &amp; acessos</a>
         <a href="#/definicoes" data-route="definicoes" data-min-level="80">Definições</a>
+        <div class="nav-sec">Ajuda</div>
+        <a href="#/ajuda" data-route="ajuda">❓ Ajuda e tutorial</a>
       </nav>
 
       <div class="side-foot">
@@ -91,12 +93,15 @@
       <main id="view" class="view" tabindex="-1"></main>
     </div>
   </div>
+  <nav class="tabbar" id="tabbar" aria-label="Navegação rápida" hidden></nav>
   <div id="toast" class="toast" role="status" hidden></div>
   <script src="/static/js/common.js"></script>
   <script src="/static/js/events.js"></script>
   <script src="/static/js/calendar.js"></script>
   <script src="/static/js/team.js"></script>
   <script src="/static/js/money.js"></script>
+  <script src="/static/js/help.js"></script>
+  <script src="/static/js/helpview.js"></script>
   <script src="/static/js/app.js"></script>
 </body>
 </html>
