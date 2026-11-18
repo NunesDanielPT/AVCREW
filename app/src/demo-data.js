@@ -268,7 +268,7 @@ async function generate(tp) {
       const [[busy]] = await tp.execute('SELECT COUNT(*) AS n FROM time_entries WHERE person_id = ? AND DATE(start_at) = ?', [p.id, day(off)]);
       if (busy.n) continue;
       await tp.execute(
-        "INSERT INTO time_entries (person_id, kind, start_at, end_at, break_minutes, note, status, decided_at) VALUES (?, 'ponto', ?, ?, 60, ?, ?, UTC_TIMESTAMP())",
+        "INSERT INTO time_entries (person_id, kind, activity, start_at, end_at, break_minutes, note, status, decided_at) VALUES (?, 'ponto', 'trabalho', ?, ?, 60, ?, ?, UTC_TIMESTAMP())",
         [p.id, dt(off, 9, (k * 7) % 30), dt(off, 18, (k * 11) % 45), MARK, off < -3 ? 'aprovado' : 'registado']);
       te++;
     }

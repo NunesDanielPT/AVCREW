@@ -6,6 +6,8 @@ const { requireTenantAuth } = require('../middleware');
 const { notifyUsers, usersWithLevel } = require('../notify');
 const { decrypt } = require('../crypto');
 const { nowLocal, todayLocal } = require('../localtime');
+const F = require('../files');
+const { buildZip } = require('../zip');
 
 const router = express.Router();
 router.use(requireTenantAuth);
@@ -49,19 +51,20 @@ async function personUser(req, personId) {
 //  REGISTO DE HORAS
 // =====================================================================
 const TE_SELECT = `
-  SELECT te.id, te.person_id, CONCAT_WS(' ', p.first_name, p.last_name) AS person, te.kind, te.assignment_id, te.event_id,
+  SELECT te.id, te.person_id, CONCAT_WS(' ', p.first_name, p.last_name) AS person, te.kind, te.activity, te.vehicle_id, vh.name AS vehicle, te.assignment_id, te.event_id,
          e.code AS event_code, e.title AS event_title, ${DTF('te.start_at')} AS start_at, ${DTF('te.end_at')} AS end_at,
          te.break_minutes, ${MIN} AS minutes, te.note, te.status, te.decision_note, du.full_name AS decided_by, te.invoice_id,
          s.kind AS service_kind, ${DTF('s.start_at')} AS planned_start, ${DTF('s.end_at')} AS planned_end
     FROM time_entries te JOIN people p ON p.id = te.person_id
     LEFT JOIN events e ON e.id = te.event_id LEFT JOIN users du ON du.id = te.decided_by
-    LEFT JOIN assignments a ON a.id = te.assignment_id LEFT JOIN services s ON s.id = a.service_id`;
+    LEFT JOIN assignments a ON a.id = te.assignment_id LEFT JOIN services s ON s.id = a.service_id LEFT JOIN vehicles vh ON vh.id = te.vehicle_id`;
 
 router.get('/time', ah(async (req, res) => {
   const me = await myPerson(req);
   const { from, to } = period(req);
   const scope = isMgr(req) ? (req.query.scope || 'mine') : 'mine';
   const where = ['te.start_at >= ? AND te.start_at < DATE_ADD(?, INTERVAL 1 DAY)']; const params = [from, to];
+  if (pid(req.query.event)) { where.length = 0; params.length = 0; where.push('te.event_id = ?'); params.push(pid(req.query.event)); }
   if (scope === 'mine') { where.push('te.person_id = ?'); params.push(me ? me.id : 0); }
   if (scope === 'pending') { where.length = 0; params.length = 0; where.push("te.status = 'registado' AND te.end_at IS NOT NULL"); }
   if (scope === 'team' && pid(req.query.person)) { where.push('te.person_id = ?'); params.push(pid(req.query.person)); }
@@ -69,42 +72,117 @@ router.get('/time', ah(async (req, res) => {
   res.json({ entries: rows, from, to, canManage: isMgr(req), myPersonId: me ? me.id : null });
 }));
 
-// Ponto: entrada / saída
+// Ponto: entrada / saída, com tipo de trabalho
+const ACTIVITIES = [['evento', 'Evento'], ['viagem', 'Viagem'], ['conducao', 'Condução'], ['trabalho', 'Armazém / escritório']];
+const actLabel = (k) => (ACTIVITIES.find(([v]) => v === k) || [, 'Trabalho'])[1];
+const toMs = (s) => new Date(String(s).replace(' ', 'T') + 'Z').getTime(); // horas locais tratadas como "UTC" só para comparar
+
+// Serviços marcados e viaturas atribuídas à pessoa perto de agora (ontem → amanhã)
+async function clockOptions(req, personId, now) {
+  const [events] = await req.tpool.execute(
+    `SELECT a.id AS assignment_id, s.event_id, e.code, e.title, s.kind, s.title AS service_title, d.name AS department,
+            ${DTF('s.start_at')} AS start_at, ${DTF('s.end_at')} AS end_at
+       FROM assignments a JOIN services s ON s.id = a.service_id JOIN events e ON e.id = s.event_id LEFT JOIN departments d ON d.id = s.department_id
+      WHERE a.person_id = ? AND a.status = 'marcado' AND e.status <> 'cancelado'
+        AND s.start_at < DATE_ADD(?, INTERVAL 1 DAY) AND s.end_at > DATE_SUB(?, INTERVAL 1 DAY)
+      ORDER BY ABS(TIMESTAMPDIFF(MINUTE, s.start_at, ?)) LIMIT 20`, [personId, now, now, now]);
+  const [vehicles] = await req.tpool.execute(
+    `SELECT DISTINCT v.id AS vehicle_id, v.name, v.plate, e.id AS event_id, e.code, e.title
+       FROM event_vehicles ev JOIN vehicles v ON v.id = ev.vehicle_id JOIN events e ON e.id = ev.event_id
+      WHERE ev.driver_person_id = ? AND v.is_active = 1 AND e.status <> 'cancelado'
+        AND e.start_at < DATE_ADD(?, INTERVAL 1 DAY) AND e.end_at > DATE_SUB(?, INTERVAL 1 DAY)
+      ORDER BY e.start_at LIMIT 20`, [personId, now, now]);
+  return { events, vehicles };
+}
+
 router.get('/time/clock', ah(async (req, res) => {
   const me = await myPerson(req);
   if (!me) return res.json({ linked: false });
+  const now = nowLocal();
   const [[open]] = await req.tpool.execute(
-    `SELECT id, ${DTF('start_at')} AS start_at, note FROM time_entries WHERE person_id = ? AND kind = 'ponto' AND end_at IS NULL ORDER BY start_at DESC LIMIT 1`, [me.id]);
+    `SELECT te.id, ${DTF('te.start_at')} AS start_at, te.note, te.activity, te.event_id, te.vehicle_id, e.code AS event_code, e.title AS event_title,
+            v.name AS vehicle, v.plate
+       FROM time_entries te LEFT JOIN events e ON e.id = te.event_id LEFT JOIN vehicles v ON v.id = te.vehicle_id
+      WHERE te.person_id = ? AND te.kind = 'ponto' AND te.end_at IS NULL ORDER BY te.start_at DESC LIMIT 1`, [me.id]);
   const [[today]] = await req.tpool.execute(
     `SELECT COALESCE(SUM(${MIN}), 0) AS minutes FROM time_entries te WHERE te.person_id = ? AND te.end_at IS NOT NULL AND DATE(te.start_at) = ?`, [me.id, todayLocal()]);
-  res.json({ linked: true, open: open || null, now: nowLocal().slice(0, 16).replace(' ', 'T'), todayMinutes: num(today.minutes) });
+  if (open) open.activity_label = actLabel(open.activity);
+  const opts = await clockOptions(req, me.id, now);
+  res.json({ linked: true, open: open || null, now: now.slice(0, 16).replace(' ', 'T'), todayMinutes: num(today.minutes), activities: ACTIVITIES, ...opts });
 }));
 
 router.post('/time/clock', ah(async (req, res) => {
   const me = await myPerson(req);
   if (!me) return bad(res, 'A sua conta não está ligada a uma ficha de pessoa.');
-  const action = req.body && req.body.action;
-  const [[open]] = await req.tpool.execute("SELECT id, start_at FROM time_entries WHERE person_id = ? AND kind = 'ponto' AND end_at IS NULL ORDER BY start_at DESC LIMIT 1", [me.id]);
+  const b = req.body || {};
+  const [[open]] = await req.tpool.execute(
+    `SELECT id, activity, vehicle_id, event_id, ${DTF('start_at')} AS start_at FROM time_entries WHERE person_id = ? AND kind = 'ponto' AND end_at IS NULL ORDER BY start_at DESC LIMIT 1`, [me.id]);
   const now = nowLocal();
-  if (action === 'in') {
-    if (open) return bad(res, 'Já tem uma entrada em curso.');
-    // Liga automaticamente ao serviço marcado que está a decorrer (se houver)
-    const [[svc]] = await req.tpool.execute(
-      `SELECT a.id AS assignment_id, s.event_id FROM assignments a JOIN services s ON s.id = a.service_id
-        WHERE a.person_id = ? AND a.status = 'marcado' AND s.start_at <= DATE_ADD(?, INTERVAL 2 HOUR) AND s.end_at >= ?
-        ORDER BY ABS(TIMESTAMPDIFF(MINUTE, s.start_at, ?)) LIMIT 1`, [me.id, now, now, now]);
-    const [r] = await req.tpool.execute(
-      "INSERT INTO time_entries (person_id, kind, assignment_id, event_id, start_at, note, created_by) VALUES (?, 'ponto', ?, ?, ?, ?, ?)",
-      [me.id, svc ? svc.assignment_id : null, svc ? svc.event_id : null, now, str(req.body.note, 500) || null, req.user.id]);
-    await audit(req, 'CLOCK_IN', { id: r.insertId });
-    return res.json({ ok: true, id: r.insertId, start_at: now });
-  }
-  if (action === 'out') {
-    if (!open) return bad(res, 'Não tem nenhuma entrada em curso.');
-    const brk = Math.max(0, Math.min(600, parseInt(req.body.break_minutes, 10) || 0));
-    await req.tpool.execute('UPDATE time_entries SET end_at = ?, break_minutes = ? WHERE id = ?', [now, brk, open.id]);
+  const nowMs = toMs(now);
+  // Hora indicada pela pessoa (pode ter-se esquecido de marcar): até 16 h para trás, nunca no futuro
+  const pickTime = (v, label) => {
+    if (!v) return { t: now };
+    const t = parseDT(v);
+    if (!t) return { err: `${label}: hora inválida.` };
+    if (toMs(t) > nowMs + 2 * 60000) return { err: `${label}: não pode ser no futuro.` };
+    if (toMs(t) < nowMs - 16 * 36e5) return { err: `${label}: só pode recuar até 16 horas. Para mais, use "Registar horas".` };
+    return { t };
+  };
+
+  async function closeOpen(endAt, brk) {
+    if (toMs(endAt) <= toMs(open.start_at.replace('T', ' ') + ':00')) return 'A hora de saída tem de ser depois da entrada.';
+    await req.tpool.execute('UPDATE time_entries SET end_at = ?, break_minutes = ? WHERE id = ?', [endAt, brk, open.id]);
     await audit(req, 'CLOCK_OUT', { id: open.id });
-    return res.json({ ok: true, id: open.id, end_at: now });
+    return null;
+  }
+
+  if (b.action === 'out') {
+    if (!open) return bad(res, 'Não tem nenhum trabalho iniciado.');
+    const { t, err } = pickTime(b.end_at, 'Saída'); if (err) return bad(res, err);
+    const brk = Math.max(0, Math.min(600, parseInt(b.break_minutes, 10) || 0));
+    const e2 = await closeOpen(t, brk); if (e2) return bad(res, e2);
+    let vehicle = null;
+    if (open.activity === 'conducao' && open.vehicle_id) {
+      const [[v]] = await req.tpool.execute(
+        `SELECT v.id, v.name, v.plate, (SELECT k.odometer_end FROM vehicle_km_logs k WHERE k.vehicle_id = v.id ORDER BY k.log_date DESC, k.odometer_end DESC LIMIT 1) AS last_km
+           FROM vehicles v WHERE v.id = ?`, [open.vehicle_id]);
+      vehicle = v || null;
+    }
+    return res.json({ ok: true, id: open.id, end_at: t, activity: open.activity, vehicle, event_id: open.event_id });
+  }
+
+  if (b.action === 'in') {
+    const activity = ACTIVITIES.some(([k]) => k === b.activity) ? b.activity : null;
+    if (!activity) return bad(res, 'Escolha o tipo de trabalho.');
+    const { t, err } = pickTime(b.start_at, 'Entrada'); if (err) return bad(res, err);
+    const opts = await clockOptions(req, me.id, now);
+    let assignmentId = null; let eventId = null; let vehicleId = null;
+    if (activity === 'evento' || (activity === 'viagem' && b.assignment_id)) {
+      const a = opts.events.find((x) => x.assignment_id === pid(b.assignment_id));
+      if (!a) return bad(res, activity === 'evento' ? 'Escolha o evento em que está escalado.' : 'Evento inválido.');
+      assignmentId = activity === 'evento' ? a.assignment_id : null; eventId = a.event_id;
+    }
+    if (activity === 'conducao') {
+      const v = opts.vehicles.find((x) => x.vehicle_id === pid(b.vehicle_id));
+      if (!v) return bad(res, opts.vehicles.length ? 'Escolha a viatura.' : 'Não tem nenhuma viatura atribuída — peça ao responsável para o pôr como motorista no evento.');
+      vehicleId = v.vehicle_id; eventId = v.event_id;
+    }
+    // Já há um trabalho a decorrer: só com "mudar" fecha o anterior à hora da nova entrada
+    if (open) {
+      if (!b.switch) return bad(res, 'Já tem um trabalho iniciado. Termine-o ou use "Mudar".');
+      const e2 = await closeOpen(t, Math.max(0, Math.min(600, parseInt(b.break_minutes, 10) || 0)));
+      if (e2) return bad(res, e2);
+    }
+    const [[ov]] = await req.tpool.execute(
+      "SELECT COUNT(*) AS n FROM time_entries WHERE person_id = ? AND status <> 'rejeitado' AND end_at IS NOT NULL AND start_at < ? AND end_at > ?",
+      [me.id, now, t]);
+    if (ov.n) return bad(res, 'Já há horas registadas depois dessa hora de entrada. Escolha uma hora mais tarde.');
+    const [r] = await req.tpool.execute(
+      `INSERT INTO time_entries (person_id, kind, activity, assignment_id, event_id, vehicle_id, start_at, note, created_by)
+       VALUES (?, 'ponto', ?, ?, ?, ?, ?, ?, ?)`,
+      [me.id, activity, assignmentId, eventId, vehicleId, t, str(b.note, 500) || null, req.user.id]);
+    await audit(req, 'CLOCK_IN', { id: r.insertId, activity, late: t !== now });
+    return res.json({ ok: true, id: r.insertId, start_at: t });
   }
   bad(res, 'Acção inválida.');
 }));
@@ -256,23 +334,67 @@ router.get('/time/by-assignment', ah(async (req, res) => {
 }));
 
 // =====================================================================
+//  CONTADORES DO MENU (o que precisa de atenção, por secção)
+// =====================================================================
+router.get('/badges', ah(async (req, res) => {
+  const me = await myPerson(req);
+  const pidMe = me ? me.id : 0;
+  const one = async (sql, params) => num((await req.tpool.execute(sql, params))[0][0].n);
+  const out = {};
+  out['meus-servicos'] = await one("SELECT COUNT(*) AS n FROM assignments a JOIN services s ON s.id = a.service_id WHERE a.person_id = ? AND a.status = 'solicitado' AND s.end_at >= UTC_TIMESTAMP()", [pidMe]);
+  const [myDepts] = me ? await req.tpool.execute('SELECT department_id FROM person_departments WHERE person_id = ?', [me.id]) : [[]];
+  const depts = myDepts.map((d) => d.department_id);
+  out.instrucoes = await one(
+    `SELECT COUNT(*) AS n FROM instructions i WHERE i.is_active = 1
+        AND NOT EXISTS (SELECT 1 FROM instruction_acks k WHERE k.instruction_id = i.id AND k.user_id = ?)
+        AND (i.department_id IS NULL OR ? OR i.department_id IN (${depts.length ? depts.map(() => '?').join(',') : 'NULL'}))`,
+    [req.user.id, isMgr(req) ? 1 : 0, ...depts]);
+  out.tarefas = await one("SELECT COUNT(*) AS n FROM tasks WHERE assignee_id = ? AND status <> 'concluida' AND due_date IS NOT NULL AND due_date <= UTC_DATE()", [req.user.id]);
+  if (isMgr(req)) {
+    const not80 = req.user.role_level >= 80 ? '' : ' AND (p.user_id IS NULL OR p.user_id <> ?)';
+    const self = req.user.role_level >= 80 ? [] : [req.user.id];
+    out.horas = await one(`SELECT COUNT(*) AS n FROM time_entries te JOIN people p ON p.id = te.person_id WHERE te.status = 'registado' AND te.end_at IS NOT NULL${not80}`, self);
+    out.despesas = await one(`SELECT COUNT(*) AS n FROM expenses x JOIN people p ON p.id = x.person_id WHERE x.status = 'pendente'${not80}`, self);
+    out.ausencias = await one(`SELECT COUNT(*) AS n FROM absences a JOIN people p ON p.id = a.person_id WHERE a.status = 'pedido'${not80}`, self);
+  }
+  res.json({ badges: out });
+}));
+
+// =====================================================================
 //  DESPESAS
 // =====================================================================
 const EXP_CATS = [['combustivel', 'Combustível'], ['portagens', 'Portagens'], ['km', 'Quilómetros'], ['refeicao', 'Refeição'], ['alojamento', 'Alojamento'],
   ['transporte', 'Transporte'], ['estacionamento', 'Estacionamento'], ['material', 'Material'], ['outro', 'Outro']];
 const EXP_SELECT = `
   SELECT x.id, x.person_id, CONCAT_WS(' ', p.first_name, p.last_name) AS person, x.event_id, e.code AS event_code, e.title AS event_title,
-         ${DF('x.spent_on')} AS spent_on, x.category, x.description, x.km, x.amount, x.file_id, f.original_name AS file_name,
+         ${DF('x.spent_on')} AS spent_on, x.category, x.description, x.km, x.amount, x.file_id, f.original_name AS file_name, f.mime AS file_mime,
          x.status, x.decision_note, du.full_name AS decided_by, x.invoice_id, x.created_at
     FROM expenses x JOIN people p ON p.id = x.person_id LEFT JOIN events e ON e.id = x.event_id
     LEFT JOIN users du ON du.id = x.decided_by LEFT JOIN files f ON f.id = x.file_id`;
 
+// Regras: freelancers/prestadores só lançam refeições; refeição exige foto da fatura
+const PHOTO_REQUIRED = ['refeicao'];
+const FREELANCER_CATS = ['refeicao'];
+const catsFor = (type) => (type === 'funcionario' ? EXP_CATS : EXP_CATS.filter(([c]) => FREELANCER_CATS.includes(c)));
+
+router.get('/expenses/options', ah(async (req, res) => {
+  const [[p]] = await req.tpool.execute('SELECT id, type FROM people WHERE user_id = ?', [req.user.id]);
+  let events = [];
+  if (isMgr(req)) {
+    [events] = await req.tpool.execute(
+      "SELECT id, code, title FROM events WHERE status <> 'cancelado' AND start_at >= DATE_SUB(UTC_DATE(), INTERVAL 60 DAY) AND start_at < DATE_ADD(UTC_DATE(), INTERVAL 30 DAY) ORDER BY start_at DESC LIMIT 200");
+  }
+  res.json({ categories: catsFor(p ? p.type : 'funcionario'), allCategories: EXP_CATS, photoRequired: PHOTO_REQUIRED, personType: p ? p.type : null, events });
+}));
+
 router.get('/expenses', ah(async (req, res) => {
   const me = await myPerson(req);
   const { from, to } = period(req, 90);
+  const eventId = pid(req.query.event);
   const scope = isMgr(req) ? (req.query.scope || 'mine') : 'mine';
   const where = []; const params = [];
-  if (scope === 'pending') where.push("x.status = 'pendente'");
+  if (eventId) { where.push('x.event_id = ?'); params.push(eventId); }
+  else if (scope === 'pending') where.push("x.status = 'pendente'");
   else { where.push('x.spent_on BETWEEN ? AND ?'); params.push(from, to); }
   if (scope === 'mine') { where.push('x.person_id = ?'); params.push(me ? me.id : 0); }
   const [rows] = await req.tpool.execute(`${EXP_SELECT} WHERE ${where.join(' AND ')} ORDER BY x.spent_on DESC, x.id DESC LIMIT 1000`, params);
@@ -286,6 +408,9 @@ async function validateExpense(req, b, existing) {
   if ((!me || personId !== me.id) && !isMgr(req)) return { err: 'Só pode registar as suas despesas.' };
   if (!validDate(b.spent_on)) return { err: 'Data inválida.' };
   if (!EXP_CATS.some(([c]) => c === b.category)) return { err: 'Categoria inválida.' };
+  const [[who]] = await req.tpool.execute('SELECT type FROM people WHERE id = ?', [personId]);
+  const own = me && personId === me.id;
+  if (own && who && !catsFor(who.type).some(([c]) => c === b.category)) return { err: 'Os freelancers e prestadores só podem lançar despesas de refeição.' };
   let km = b.km === '' || b.km === null || b.km === undefined ? null : Number(String(b.km).replace(',', '.'));
   if (km !== null && (!Number.isFinite(km) || km < 0 || km > 10000)) return { err: 'Quilómetros inválidos.' };
   let amount = b.amount === '' || b.amount === null || b.amount === undefined ? null : Number(String(b.amount).replace(',', '.'));
@@ -297,7 +422,11 @@ async function validateExpense(req, b, existing) {
   const eventId = b.event_id ? pid(b.event_id) : null;
   if (eventId) { const [[e]] = await req.tpool.execute('SELECT id FROM events WHERE id = ?', [eventId]); if (!e) return { err: 'Evento inválido.' }; }
   const fileId = b.file_id ? pid(b.file_id) : null;
-  if (fileId) { const [[f]] = await req.tpool.execute("SELECT id FROM files WHERE id = ? AND scope = 'expense'", [fileId]); if (!f) return { err: 'Recibo inválido.' }; }
+  if (fileId) {
+    const [[f]] = await req.tpool.execute("SELECT id, uploaded_by FROM files WHERE id = ? AND scope = 'expense'", [fileId]);
+    if (!f || (f.uploaded_by !== req.user.id && !isMgr(req) && !(existing && existing.file_id === fileId))) return { err: 'Recibo inválido.' };
+  }
+  if (PHOTO_REQUIRED.includes(b.category) && !fileId) return { err: 'As despesas de refeição precisam da fotografia da fatura.' };
   return { v: { person_id: personId, spent_on: b.spent_on, category: b.category, description: str(b.description, 300) || null, km, amount: Math.round(amount * 100) / 100, event_id: eventId, file_id: fileId } };
 }
 
@@ -356,6 +485,78 @@ router.post('/expenses/:id/decide', ah(async (req, res) => {
   }, req.user.id);
   res.json({ ok: true });
 }));
+// Aprovar/recusar várias despesas (ex.: todas as de um evento)
+router.post('/expenses/decide-bulk', ah(async (req, res) => {
+  if (!isMgr(req)) return forbid(res);
+  const ids = (Array.isArray(req.body && req.body.ids) ? req.body.ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 500);
+  if (!ids.length) return bad(res, 'Nada seleccionado.');
+  const approve = req.body.approve === true; const note = str(req.body.note, 500) || null;
+  const [rows] = await req.tpool.query(
+    "SELECT x.id, x.amount, p.user_id FROM expenses x JOIN people p ON p.id = x.person_id WHERE x.id IN (?) AND x.status = 'pendente' AND x.invoice_id IS NULL", [ids]);
+  const okRows = rows.filter((r) => r.user_id !== req.user.id || req.user.role_level >= 80);
+  if (!okRows.length) return res.json({ ok: true, count: 0 });
+  await req.tpool.query('UPDATE expenses SET status = ?, decision_note = ?, decided_by = ?, decided_at = UTC_TIMESTAMP() WHERE id IN (?)',
+    [approve ? 'aprovada' : 'rejeitada', note, req.user.id, okRows.map((r) => r.id)]);
+  const byUser = new Map();
+  for (const r of okRows) if (r.user_id) byUser.set(r.user_id, (byUser.get(r.user_id) || 0) + num(r.amount));
+  for (const [uid, total] of byUser) {
+    await notifyUsers(req, [uid], { kind: approve ? 'expense_approved' : 'expense_rejected', key: `expenses:${okRows.map((r) => r.id).join(',').slice(0, 60)}:${uid}:${approve ? 'ok' : 'no'}`,
+      title: `Despesas ${approve ? 'aprovadas' : 'recusadas'}: ${total.toFixed(2).replace('.', ',')} €`, body: note || '', link: '#/despesas' }, req.user.id);
+  }
+  await audit(req, approve ? 'EXPENSES_APPROVED' : 'EXPENSES_REJECTED', { ids: okRows.map((r) => r.id) });
+  res.json({ ok: true, count: okRows.length });
+}));
+
+// Relatório de despesas de um evento (para imprimir/PDF) e exportação ZIP (Excel + fotografias)
+async function eventExpenses(req, eventId) {
+  const [[ev]] = await req.tpool.execute(
+    `SELECT e.id, e.code, e.title, ${DF('e.start_at')} AS start_d, ${DF('e.end_at')} AS end_d, c.name AS client, l.name AS location
+       FROM events e LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN locations l ON l.id = e.location_id WHERE e.id = ?`, [eventId]);
+  if (!ev) return null;
+  const [rows] = await req.tpool.execute(`${EXP_SELECT} WHERE x.event_id = ? ORDER BY person, x.spent_on, x.id`, [eventId]);
+  const [files] = rows.length ? await req.tpool.query('SELECT id, uuid, ext FROM files WHERE id IN (?)', [rows.map((r) => r.file_id || 0)]) : [[]];
+  const fmap = new Map(files.map((f) => [f.id, f]));
+  return { ev, rows: rows.map((r) => ({ ...r, amount: num(r.amount), km: r.km === null ? null : num(r.km), file: fmap.get(r.file_id) || null })) };
+}
+router.get('/events/:id/expenses-report', ah(async (req, res) => {
+  if (!isMgr(req)) return forbid(res);
+  const d = await eventExpenses(req, pid(req.params.id));
+  if (!d) return res.status(404).json({ error: 'NOT_FOUND' });
+  const sum = (st) => d.rows.filter((r) => st.includes(r.status)).reduce((s, r) => s + r.amount, 0);
+  res.json({ event: d.ev, expenses: d.rows.map(({ file, ...r }) => r), categories: EXP_CATS,
+    totals: { aprovado: sum(['aprovada', 'paga']), pendente: sum(['pendente']), recusado: sum(['rejeitada']) },
+    pending: d.rows.filter((r) => r.status === 'pendente').length, company: req.tenant.name });
+}));
+router.get('/events/:id/expenses.zip', ah(async (req, res) => {
+  if (!isMgr(req)) return forbid(res);
+  const d = await eventExpenses(req, pid(req.params.id));
+  if (!d) return res.status(404).json({ error: 'NOT_FOUND' });
+  const safe = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ._-]+/g, '').trim().slice(0, 40) || 'x';
+  const entries = []; let bytes = 0;
+  const lines = d.rows.map((r, i) => {
+    let photo = '';
+    if (r.file && bytes < 300 * 1048576) {
+      const buf = F.read(req.tenant.id, r.file.uuid);
+      if (buf) {
+        photo = `faturas/${String(i + 1).padStart(3, '0')} ${safe(r.person)} ${r.spent_on} ${safe(r.category)}.${r.file.ext}`;
+        entries.push({ name: photo, data: buf }); bytes += buf.length;
+      }
+    }
+    return [i + 1, r.spent_on, r.person, (EXP_CATS.find(([c]) => c === r.category) || [, r.category])[1], r.description, r.km === null ? '' : r.km, r.amount, r.status, r.decided_by, photo];
+  });
+  const header = ['N.º', 'Data', 'Pessoa', 'Categoria', 'Descrição', 'Km', 'Valor (€)', 'Estado', 'Decidido por', 'Fotografia'];
+  const total = d.rows.filter((r) => ['aprovada', 'paga'].includes(r.status)).reduce((s, r) => s + r.amount, 0);
+  const csv = [[`${d.ev.code} — ${d.ev.title}`], [`${fmtD(d.ev.start_d)} a ${fmtD(d.ev.end_d)}`, d.ev.client || '', d.ev.location || ''], [], header, ...lines, [], ['', '', '', '', 'Total aprovado', '', Math.round(total * 100) / 100]]
+    .map((r) => r.map(csvCell).join(';')).join('\r\n');
+  entries.unshift({ name: 'despesas.csv', data: Buffer.from('\ufeff' + csv, 'utf8') });
+  const zip = buildZip(entries);
+  await audit(req, 'EVENT_EXPENSES_EXPORTED', { event: d.ev.id, count: d.rows.length });
+  res.set('Content-Type', 'application/zip');
+  res.set('Content-Disposition', `attachment; filename="despesas_${safe(d.ev.code)}.zip"`);
+  res.set('Cache-Control', 'no-store');
+  res.send(zip);
+}));
+
 // Reembolso pago (funcionários; freelancers são pagos pela faturação)
 router.post('/expenses/:id/paid', ah(async (req, res) => {
   if (!isFin(req)) return forbid(res);

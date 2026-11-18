@@ -46,6 +46,7 @@ window.AV_EXT.push((ctx) => {
   const STATUS_I = { rascunho: ['Rascunho', ''], emitida: ['Emitida', 'warn'], paga: ['Paga', 'on'], anulada: ['Anulada', 'off'] };
   const pill = (map, s) => el('span', { class: 'pill ' + ((map[s] || [])[1] || '') }, (map[s] || [s])[0]);
   const KIND_T = { ponto: 'Ponto', servico: 'Serviço', manual: 'Manual' };
+  const ACT_LABEL = { evento: 'Evento', viagem: 'Viagem', conducao: 'Condução', trabalho: 'Armazém / escritório' };
 
   // Serviços da pessoa (para ligar horas/despesas a um serviço/evento)
   async function myServiceOptions() {
@@ -95,39 +96,155 @@ window.AV_EXT.push((ctx) => {
     form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  // ---------------- Ponto (entrada/saída) ----------------
-  async function clockCard(onChange, kmBox) {
+  // ---------------- Livro de ponto (entrada/saída com tipo de trabalho) ----------------
+  const ACT_ICON = { evento: '🎤', viagem: '🧳', conducao: '🚐', trabalho: '🏢' };
+  const hhmm = (d) => d.slice(11, 16);
+  // Converte "HH:MM" escolhido na hora local completa (se for depois de agora, é de ontem)
+  const timeToDT = (t, nowIso) => {
+    if (!/^\d{2}:\d{2}$/.test(t || '')) return null;
+    const day0 = nowIso.slice(0, 10);
+    return t > hhmm(nowIso) ? `${addDays(day0, -1)}T${t}` : `${day0}T${t}`;
+  };
+  const timeField = (label, nowIso) => {
+    const i = inp('time', hhmm(nowIso), { step: '60' });
+    const hint = el('small', { class: 'muted' });
+    const upd = () => { const d = timeToDT(i.value, nowIso); hint.textContent = d && d.slice(0, 10) !== nowIso.slice(0, 10) ? ' (ontem)' : (i.value === hhmm(nowIso) ? ' (agora)' : ''); };
+    i.addEventListener('input', upd); upd();
+    return { node: el('div', { class: 'field' }, el('label', {}, label, hint), i), value: () => timeToDT(i.value, nowIso) };
+  };
+  const choice = (opts, onPick) => {
+    const box = el('div', { class: 'choice' });
+    for (const o of opts) {
+      const b = el('button', { type: 'button', class: 'choice-btn' + (o.disabled ? ' disabled' : '') }, el('span', { class: 'ic' }, o.icon || ''), el('span', {}, el('strong', {}, o.label), o.sub ? el('small', {}, o.sub) : ''));
+      b.addEventListener('click', () => { if (o.disabled) { toast(o.why || 'Indisponível'); return; } box.querySelectorAll('.choice-btn').forEach((x) => x.classList.remove('on')); b.classList.add('on'); onPick(o.value); });
+      box.append(b);
+    }
+    return box;
+  };
+
+  async function clockCard(onChange) {
     const card = el('div', { class: 'card clock-card' });
-    let kmBtn;
+    const panel = el('div', { class: 'clock-panel' });
+    let data = null;
+
+    function startPanel(switching) {
+      let act = null; let pickId = null;
+      const sub = el('div');
+      const start = timeField(switching ? 'Hora da mudança' : 'Hora de entrada', data.now);
+      const msg = el('div', { class: 'msg error', hidden: '' });
+      const go = el('button', { class: 'btn big', disabled: '' }, switching ? '⇄ Mudar' : '▶ Começar');
+      const evs = data.events; const vhs = data.vehicles;
+      const acts = data.activities.map(([v, l]) => ({
+        value: v, label: l, icon: ACT_ICON[v],
+        disabled: (v === 'evento' && !evs.length) || (v === 'conducao' && !vhs.length),
+        why: v === 'evento' ? 'Não está escalado em nenhum evento hoje.' : 'Não tem viatura atribuída hoje (o responsável tem de o pôr como motorista no evento).',
+        sub: v === 'conducao' ? (vhs.length ? vhs.map((x) => x.name).join(', ') : 'sem viatura atribuída') : v === 'evento' ? (evs.length ? `${evs.length} serviço(s)` : 'sem serviço hoje') : '',
+      }));
+      const ready = () => { go.disabled = !(act && (act === 'trabalho' || act === 'viagem' || pickId)); };
+      const picker = choice(acts, (v) => {
+        act = v; pickId = null;
+        if (v === 'evento') {
+          sub.replaceChildren(el('label', { class: 'lbl' }, 'Em que serviço?'), choice(evs.map((e) => ({ value: e.assignment_id, label: `${e.code} · ${e.title}`, sub: `${e.service_title || e.kind}${e.department ? ' · ' + e.department : ''} · ${fmtD(e.start_at)} ${fmtT(e.start_at)}–${fmtT(e.end_at)}` })), (id) => { pickId = id; ready(); }));
+          if (evs.length === 1) sub.querySelector('.choice-btn').click();
+        } else if (v === 'conducao') {
+          sub.replaceChildren(el('label', { class: 'lbl' }, 'Que viatura?'), choice(vhs.map((x) => ({ value: x.vehicle_id, label: `${x.name}${x.plate ? ' · ' + x.plate : ''}`, sub: `${x.code} · ${x.title}` })), (id) => { pickId = id; ready(); }));
+          if (vhs.length === 1) sub.querySelector('.choice-btn').click();
+        } else if (v === 'viagem' && evs.length) {
+          sub.replaceChildren(el('label', { class: 'lbl' }, 'Viagem para (opcional)'), choice(evs.map((e) => ({ value: e.assignment_id, label: `${e.code} · ${e.title}` })), (id) => { pickId = id; ready(); }));
+        } else sub.replaceChildren();
+        ready();
+      });
+      go.addEventListener('click', async () => {
+        go.disabled = true; msg.hidden = true;
+        const body = { action: 'in', activity: act, start_at: start.value(), switch: !!switching };
+        if (act === 'conducao') body.vehicle_id = pickId; else if (pickId) body.assignment_id = pickId;
+        const r = await api('POST', '/api/time/clock', body);
+        if (!r.ok) { msg.textContent = r.data.message; msg.hidden = false; go.disabled = false; return; }
+        toast(switching ? 'Actividade mudada' : 'Bom trabalho! Entrada registada'); draw(); if (onChange) onChange();
+      });
+      panel.replaceChildren(el('label', { class: 'lbl' }, switching ? 'Mudar para:' : 'O que vai fazer?'), picker, sub, start.node, msg,
+        el('div', { class: 'clock-actions' }, go, el('button', { class: 'ghost', onclick: () => panel.replaceChildren() }, 'Cancelar')));
+    }
+
+    function stopPanel() {
+      const o = data.open;
+      const end = timeField('Hora de saída', data.now);
+      const brk = inp('number', '', { min: '0', max: '600', step: '5', inputmode: 'numeric', placeholder: '0' });
+      const kmIn = o.activity === 'conducao' ? inp('number', '', { min: '0', step: '1', inputmode: 'numeric', placeholder: 'km do conta-quilómetros' }) : null;
+      const msg = el('div', { class: 'msg error', hidden: '' });
+      const ok = el('button', { class: 'btn big danger' }, '■ Terminar');
+      ok.addEventListener('click', async () => {
+        ok.disabled = true; msg.hidden = true;
+        const r = await api('POST', '/api/time/clock', { action: 'out', end_at: end.value(), break_minutes: brk.value });
+        if (!r.ok) { msg.textContent = r.data.message; msg.hidden = false; ok.disabled = false; return; }
+        if (kmIn && kmIn.value && r.data.vehicle) {
+          const k = await api('POST', '/api/km', { vehicle_id: r.data.vehicle.id, log_date: r.data.end_at.slice(0, 10), odometer_end: kmIn.value, event_id: r.data.event_id, time_entry_id: r.data.id });
+          toast(k.ok ? `Saída registada · ${k.data.distance != null ? k.data.distance + ' km' : 'km guardados'}` : `Saída registada, mas os km não: ${k.data.message}`);
+        } else toast('Saída registada. Até amanhã!');
+        draw(); if (onChange) onChange();
+      });
+      panel.replaceChildren(
+        el('div', { class: 'grid2' }, end.node, field('Pausas (minutos)', brk), kmIn ? field(`Km no fim (${o.vehicle})`, kmIn, true) : ''),
+        msg, el('div', { class: 'clock-actions' }, ok, el('button', { class: 'ghost', onclick: () => panel.replaceChildren() }, 'Cancelar')));
+    }
+
     async function draw() {
-      const { ok, data } = await api('GET', '/api/time/clock');
-      if (!ok) { card.replaceChildren(errorBox(data.message)); return; }
-      if (!data.linked) { card.replaceChildren(el('p', { class: 'muted' }, 'A sua conta não está ligada a uma ficha de pessoa — não pode registar ponto.')); return; }
+      const r = await api('GET', '/api/time/clock');
+      if (!r.ok) { card.replaceChildren(errorBox(r.data.message)); return; }
+      data = r.data;
+      panel.replaceChildren();
+      if (!data.linked) { card.replaceChildren(el('p', { class: 'muted' }, 'A sua conta não está ligada a uma ficha de pessoa — peça a um responsável.')); return; }
       if (data.open) {
-        const since = (new Date(data.now) - new Date(data.open.start_at)) / 60000;
-        const brk = inp('number', 0, { min: '0', max: '600', step: '5' });
-        const out = el('button', { class: 'btn danger' }, '■ Registar saída');
-        out.addEventListener('click', async () => {
-          out.disabled = true;
-          const r = await api('POST', '/api/time/clock', { action: 'out', break_minutes: brk.value });
-          toast(r.ok ? 'Saída registada' : r.data.message); draw(); if (onChange) onChange();
-        });
-        kmBtn = el('button', { class: 'ghost', onclick: () => { if (kmBox) kmForm(kmBox, null); else location.hash = '#/quilometros'; } }, '🚐 Km da viatura');
-        card.replaceChildren(el('div', { class: 'clock-state on' }, el('span', { class: 'dot' }), el('strong', {}, 'A trabalhar'), el('span', { class: 'muted' }, ` desde ${fmtT(data.open.start_at)} (${fmtD(data.open.start_at)}) · ${hm(since)}`)),
-          el('div', { class: 'toolbar' }, el('label', { class: 'muted' }, 'Pausas (min)'), brk, out, kmBtn));
+        const o = data.open;
+        const since = (new Date(data.now) - new Date(o.start_at)) / 60000;
+        card.replaceChildren(
+          el('div', { class: 'clock-state on' }, el('span', { class: 'dot' }),
+            el('div', {}, el('strong', {}, `${ACT_ICON[o.activity] || '⏱'} ${o.activity_label}`), el('div', { class: 'muted' },
+              `desde ${fmtT(o.start_at)}${o.start_at.slice(0, 10) !== data.now.slice(0, 10) ? ' de ontem' : ''} · ${hm(since)}`,
+              o.event_code ? ` · ${o.event_code}` : '', o.vehicle ? ` · ${o.vehicle}` : ''))),
+          el('div', { class: 'clock-actions' }, el('button', { class: 'btn big danger', onclick: stopPanel }, '■ Terminar'), el('button', { class: 'ghost', onclick: () => startPanel(true) }, '⇄ Mudar')),
+          panel);
       } else {
-        const go = el('button', { class: 'btn' }, '▶ Registar entrada');
-        go.addEventListener('click', async () => {
-          go.disabled = true;
-          const r = await api('POST', '/api/time/clock', { action: 'in' });
-          toast(r.ok ? 'Entrada registada' : r.data.message); draw(); if (onChange) onChange();
-        });
-        kmBtn = el('button', { class: 'ghost', onclick: () => { if (kmBox) kmForm(kmBox, null); else location.hash = '#/quilometros'; } }, '🚐 Km da viatura');
-        card.replaceChildren(el('div', { class: 'clock-state' }, el('span', { class: 'dot' }), el('strong', {}, 'Fora de serviço'), el('span', { class: 'muted' }, data.todayMinutes ? ` · hoje: ${hm(data.todayMinutes)}` : '')), el('div', { class: 'toolbar' }, go, kmBtn));
+        card.replaceChildren(
+          el('div', { class: 'clock-state' }, el('span', { class: 'dot' }), el('div', {}, el('strong', {}, 'Fora de serviço'), data.todayMinutes ? el('div', { class: 'muted' }, `Hoje: ${hm(data.todayMinutes)}`) : '')),
+          el('div', { class: 'clock-actions' }, el('button', { class: 'btn big', onclick: () => startPanel(false) }, '▶ Iniciar trabalho')),
+          panel);
       }
     }
-    draw();
+    await draw();
     return card;
+  }
+
+  // ---------------- Página: Hoje (início, pensado para o telemóvel) ----------------
+  async function todayView() {
+    setTitle('Hoje');
+    const first = (ctx.state.me.fullName || '').split(' ')[0];
+    const h = new Date().getHours();
+    view.append(el('p', { class: 'today-hi' }, `${h < 13 ? 'Bom dia' : h < 20 ? 'Boa tarde' : 'Boa noite'}, ${first}`));
+    const svcBox = el('div');
+    const expBox = el('div');
+    view.append(await clockCard(() => loadSvc()), expBox,
+      el('div', { class: 'quick' },
+        el('button', { class: 'quick-btn', onclick: () => expenseQuick(expBox) }, el('span', {}, '🧾'), 'Despesa'),
+        el('a', { class: 'quick-btn', href: '#/quilometros' }, el('span', {}, '🚐'), 'Km'),
+        el('a', { class: 'quick-btn', href: '#/meus-servicos' }, el('span', {}, '🗓'), 'Serviços'),
+        el('a', { class: 'quick-btn', href: '#/ausencias' }, el('span', {}, '🏖'), 'Férias')),
+      svcBox);
+    async function loadSvc() {
+      const { ok, data } = await api('GET', `/api/my/services?scope=upcoming&today=${today()}`);
+      if (!ok || !data.linked) { svcBox.replaceChildren(); return; }
+      const pend = data.items.filter((i) => i.status === 'solicitado');
+      const next = data.items.filter((i) => i.status === 'marcado').slice(0, 4);
+      svcBox.replaceChildren(
+        pend.length ? el('a', { class: 'card today-alert', href: '#/meus-servicos' }, `⚠ ${pend.length} pedido(s) de serviço à espera da sua resposta ›`) : '',
+        el('div', { class: 'card' }, el('h2', {}, 'Próximos serviços'),
+          next.length ? el('div', {}, ...next.map((i) => el('div', { class: 'today-svc' },
+            el('a', { href: `#/eventos/${i.event_id}`, class: 'grow' }, el('strong', {}, `${fmtD(i.start_at).slice(0, 5)} ${fmtT(i.start_at)}`), ` ${i.event_title}`,
+              el('small', { class: 'muted' }, `${i.service_title || i.kind}${i.location ? ' · ' + i.location : ''}`)),
+            el('button', { class: 'ghost sm', onclick: () => expenseQuick(expBox, i.event_id) }, '+ Despesa'))))
+            : el('p', { class: 'muted' }, 'Sem serviços marcados.')));
+    }
+    loadSvc();
   }
 
   // ---------------- Página: Horas ----------------
@@ -137,7 +254,7 @@ window.AV_EXT.push((ctx) => {
     let tab = 'mine';
     let from = `${today().slice(0, 7)}-01`; let to = today();
     const formBox = el('div'); const box = el('div');
-    const clock = await clockCard(() => load(), formBox);
+    const clock = await clockCard(() => load());
     const items = [['mine', 'Os meus registos'], ['banco', 'Banco de horas']];
     if (isMgr()) items.splice(1, 0, ['pending', 'Por aprovar'], ['team', 'Equipa']);
     const bar = tabsBar(items, tab, (v) => { tab = v; load(); });
@@ -161,7 +278,7 @@ window.AV_EXT.push((ctx) => {
         el('div', { class: 'my-date' }, el('strong', {}, t.start_at.slice(8, 10)), el('span', {}, `${t.start_at.slice(5, 7)}/${t.start_at.slice(2, 4)}`)),
         el('div', { class: 'grow' },
           tab !== 'mine' ? el('strong', {}, t.person + ' ') : '',
-          el('strong', {}, t.end_at ? hm(t.minutes) : '…'), el('span', { class: 'muted' }, ` · ${fmtT(t.start_at)}–${t.end_at ? fmtT(t.end_at) : '…'}${t.break_minutes ? ` · pausa ${t.break_minutes} min` : ''} · ${KIND_T[t.kind]}`),
+          el('strong', {}, t.end_at ? hm(t.minutes) : '…'), el('span', { class: 'muted' }, ` · ${fmtT(t.start_at)}–${t.end_at ? fmtT(t.end_at) : '…'}${t.break_minutes ? ` · pausa ${t.break_minutes} min` : ''} · ${t.activity ? `${ACT_ICON[t.activity] || ''} ${ACT_LABEL[t.activity]}` : KIND_T[t.kind]}${t.vehicle ? ' · ' + t.vehicle : ''}`),
           t.event_code ? el('div', {}, el('a', { href: `#/eventos/${t.event_id}` }, `${t.event_code} · ${t.event_title}`), el('span', { class: 'muted' }, planned)) : '',
           t.note ? el('div', { class: 'muted' }, `“${t.note}”`) : '',
           t.decision_note ? el('div', { class: 'muted' }, `${t.decided_by || ''}: “${t.decision_note}”`) : ''),
@@ -237,95 +354,169 @@ window.AV_EXT.push((ctx) => {
     load();
   }
 
+  // ---------------- Despesas: formulário e linha (partilhados) ----------------
+  const EXP_ICON = { combustivel: '⛽', portagens: '🛣', km: '🚗', refeicao: '🍽', alojamento: '🛏', transporte: '🚆', estacionamento: '🅿', material: '🧰', outro: '•' };
+  let EXP_CATS = [['combustivel', 'Combustível'], ['portagens', 'Portagens'], ['km', 'Quilómetros'], ['refeicao', 'Refeição'], ['alojamento', 'Alojamento'], ['transporte', 'Transporte'], ['estacionamento', 'Estacionamento'], ['material', 'Material'], ['outro', 'Outro']];
+  const catLabel = (c) => (EXP_CATS.find(([k]) => k === c) || [, c])[1];
+
+  // Reduz fotografias antes de enviar (telemóveis fracos / dados móveis): máx. 1600 px, JPEG
+  function shrinkImage(file, max = 1600, quality = 0.8) {
+    return new Promise((resolve) => {
+      if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 350 * 1024) { resolve(file); return; }
+      const fr = new FileReader();
+      fr.onerror = () => resolve(file);
+      fr.onload = () => {
+        const img = new Image();
+        img.onerror = () => resolve(file);
+        img.onload = () => {
+          const k = Math.min(1, max / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          c.toBlob((b) => resolve(b && b.size < file.size ? b : file), 'image/jpeg', quality);
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  async function expenseForm(box, x, done, preset = {}) {
+    const [opt, services] = await Promise.all([api('GET', '/api/expenses/options'), myServiceOptions()]);
+    if (!opt.ok) { box.replaceChildren(errorBox(opt.data.message)); return; }
+    const o = opt.data;
+    EXP_CATS = o.allCategories;
+    const evMap = new Map(services.map((sv) => [sv.event_id, `${sv.code} · ${sv.event_title}`]));
+    for (const e of o.events || []) if (!evMap.has(e.id)) evMap.set(e.id, `${e.code} · ${e.title}`);
+    const evId = x ? x.event_id : preset.event_id;
+    if (evId && !evMap.has(evId)) evMap.set(evId, x && x.event_code ? `${x.event_code} · ${x.event_title}` : `Evento #${evId}`);
+    const cats = isMgr() ? o.allCategories : o.categories;
+    let cat = x ? x.category : (cats.some(([c]) => c === 'refeicao') ? 'refeicao' : cats[0][0]);
+    const f = {
+      spent_on: inp('date', x ? x.spent_on : today(), { max: today() }),
+      km: inp('number', x && x.km !== null ? x.km : '', { min: '0', step: '0.1', inputmode: 'decimal' }),
+      amount: inp('number', x ? x.amount : '', { min: '0', step: '0.01', inputmode: 'decimal', placeholder: '0,00' }),
+      event_id: sel([...evMap], evId || '', '— nenhum —'),
+      description: inp('text', x ? x.description || '' : '', { maxlength: '300', placeholder: 'Ex.: almoço da equipa na montagem' }),
+    };
+    const catBox = el('div', { class: 'chips' });
+    const kmField = field('Quilómetros', f.km);
+    const photoReq = el('small', {});
+    const syncCat = () => {
+      catBox.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.v === cat));
+      kmField.hidden = cat !== 'km';
+      f.amount.placeholder = cat === 'km' ? 'vazio = km × valor/km' : '0,00';
+      const need = o.photoRequired.includes(cat);
+      photoReq.textContent = need ? ' — obrigatória' : ' — opcional';
+      photoReq.className = need ? 'req' : 'muted';
+    };
+    for (const [v, l] of cats) {
+      const c = el('button', { type: 'button', class: 'chip', 'data-v': v }, `${EXP_ICON[v] || ''} ${l}`);
+      c.addEventListener('click', () => { cat = v; syncCat(); });
+      catBox.append(c);
+    }
+    let fileId = x ? x.file_id : null;
+    const thumb = el('div', { class: 'receipt-thumb' }, x && x.file_id ? el('a', { href: `/api/files/${x.file_id}`, target: '_blank', rel: 'noopener' }, `📎 ${x.file_name || 'Recibo'}`) : '');
+    const cam = el('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hidden-file' });
+    const gal = el('input', { type: 'file', accept: 'image/*,.pdf', class: 'hidden-file' });
+    const status = el('small', { class: 'muted' });
+    async function sendFile(file) {
+      if (!file) return;
+      status.textContent = 'A preparar…';
+      const blob = await shrinkImage(file);
+      const name = blob !== file ? file.name.replace(/\.[^.]+$/, '') + '.jpg' : file.name;
+      const r = await AV.upload(`/api/files?scope=expense&name=${encodeURIComponent(name || 'recibo.jpg')}`, blob, (p) => { status.textContent = `A enviar… ${p}%`; });
+      if (!r.ok) { status.textContent = r.data.message; return; }
+      fileId = r.data.id; status.textContent = '✔ Foto guardada';
+      thumb.replaceChildren();
+      if (blob.type && blob.type.startsWith('image/')) {
+        const fr = new FileReader();
+        fr.onload = () => thumb.replaceChildren(el('img', { src: fr.result, alt: 'Recibo' }));
+        fr.readAsDataURL(blob);
+      } else thumb.replaceChildren(el('span', {}, `📎 ${name}`));
+    }
+    cam.addEventListener('change', () => sendFile(cam.files[0]));
+    gal.addEventListener('change', () => sendFile(gal.files[0]));
+    const msg = el('div', { class: 'msg error', hidden: '' });
+    const save = el('button', { type: 'submit', class: 'btn big' }, 'Guardar despesa');
+    const form = el('form', { class: 'card form inline-form expense-form', novalidate: '' },
+      el('h3', {}, x ? 'Editar despesa' : '🧾 Nova despesa'),
+      el('label', { class: 'lbl' }, 'Tipo'), catBox,
+      el('div', { class: 'photo-row' },
+        el('label', { class: 'lbl' }, 'Foto da fatura', photoReq),
+        el('div', { class: 'photo-btns' },
+          el('button', { type: 'button', class: 'btn', onclick: () => cam.click() }, '📷 Tirar foto'),
+          el('button', { type: 'button', class: 'ghost', onclick: () => gal.click() }, '🖼 Galeria / PDF')),
+        cam, gal, status, thumb),
+      el('div', { class: 'grid2' }, field('Valor (€)', f.amount), kmField, field('Data', f.spent_on), field('Evento', f.event_id), field('Descrição', f.description, true)),
+      msg,
+      el('div', { class: 'form-actions' }, save, el('button', { type: 'button', class: 'ghost', onclick: () => box.replaceChildren() }, 'Cancelar')));
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (o.photoRequired.includes(cat) && !fileId) { msg.textContent = 'Esta despesa precisa da fotografia da fatura.'; msg.hidden = false; return; }
+      save.disabled = true;
+      const body = { spent_on: f.spent_on.value, category: cat, km: f.km.value, amount: f.amount.value, event_id: f.event_id.value || null, description: f.description.value, file_id: fileId };
+      if (preset.person_id) body.person_id = preset.person_id;
+      const r = x ? await api('PUT', `/api/expenses/${x.id}`, body) : await api('POST', '/api/expenses', body);
+      save.disabled = false;
+      if (!r.ok) { msg.textContent = r.data.message; msg.hidden = false; return; }
+      box.replaceChildren(); toast('Despesa enviada para aprovação'); if (done) done();
+    });
+    box.replaceChildren(form); syncCat();
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  const expenseQuick = (box, eventId) => expenseForm(box, null, null, { event_id: eventId || null });
+
+  function expenseRow(x, data, reload, edit, showPerson) {
+    const mine = x.person_id === data.myPersonId;
+    const acts = el('div', { class: 'my-actions' }, pill(STATUS_X, x.status));
+    if (x.invoice_id) acts.append(el('span', { class: 'pill accent' }, 'Faturada'));
+    if (data.canManage && x.status === 'pendente' && (!mine || lvl() >= 80)) {
+      acts.append(el('button', { class: 'btn sm', onclick: async () => { const r = await api('POST', `/api/expenses/${x.id}/decide`, { approve: true }); toast(r.ok ? 'Aprovada' : r.data.message); reload(); } }, 'Aprovar'),
+        el('button', { class: 'ghost sm', onclick: async () => { const note = window.prompt('Motivo (enviado à pessoa):'); if (note === null) return; const r = await api('POST', `/api/expenses/${x.id}/decide`, { approve: false, note }); toast(r.ok ? 'Recusada' : r.data.message); reload(); } }, 'Recusar'));
+    }
+    if (data.canPay && x.status === 'aprovada' && !x.invoice_id) {
+      acts.append(el('button', { class: 'link-btn', onclick: async () => { if (!window.confirm('Marcar como reembolsada/paga?')) return; const r = await api('POST', `/api/expenses/${x.id}/paid`); toast(r.ok ? 'Marcada como paga' : r.data.message); reload(); } }, 'Marcar paga'));
+    }
+    if (!x.invoice_id && (data.canManage || (mine && x.status === 'pendente'))) {
+      acts.append(el('button', { class: 'link-btn', onclick: () => edit(x) }, 'Editar'),
+        el('button', { class: 'link-btn', onclick: async () => { if (!window.confirm('Apagar esta despesa?')) return; const r = await api('DELETE', `/api/expenses/${x.id}`); toast(r.ok ? 'Apagada' : r.data.message); reload(); } }, 'Apagar'));
+    }
+    const isImg = x.file_mime && x.file_mime.startsWith('image/');
+    return el('div', { class: 'my-svc' + (x.status === 'rejeitada' ? ' declined' : '') },
+      x.file_id && isImg ? el('a', { class: 'exp-photo', href: `/api/files/${x.file_id}`, target: '_blank', rel: 'noopener' }, el('img', { src: `/api/files/${x.file_id}`, alt: 'Recibo', loading: 'lazy' }))
+        : el('div', { class: 'my-date' }, el('strong', {}, x.spent_on.slice(8, 10)), el('span', {}, `${x.spent_on.slice(5, 7)}/${x.spent_on.slice(2, 4)}`)),
+      el('div', { class: 'grow' },
+        showPerson ? el('strong', {}, x.person + ' ') : '',
+        el('strong', {}, eur(x.amount)), el('span', { class: 'muted' }, ` · ${EXP_ICON[x.category] || ''} ${catLabel(x.category)}${x.km ? ` · ${num(x.km)} km` : ''} · ${fmtD(x.spent_on)}`),
+        x.description ? el('div', {}, x.description) : '',
+        x.event_code && !data.hideEvent ? el('div', {}, el('a', { href: `#/eventos/${x.event_id}` }, `${x.event_code} · ${x.event_title}`)) : '',
+        x.file_id ? (isImg ? '' : el('div', {}, el('a', { href: `/api/files/${x.file_id}`, target: '_blank', rel: 'noopener' }, `📎 ${x.file_name || 'Recibo'}`))) : el('div', { class: 'muted' }, 'Sem recibo'),
+        x.decision_note ? el('div', { class: 'muted' }, `${x.decided_by || ''}: “${x.decision_note}”`) : ''),
+      acts);
+  }
+
   // ---------------- Página: Despesas ----------------
   async function expensesView() {
     const addBtn = el('button', { class: 'btn' }, '+ Nova despesa');
     setTitle('Despesas', [addBtn]);
     let tab = 'mine'; let from = addDays(today(), -90); let to = today();
-    let CATS = [];
     const formBox = el('div'); const box = el('div');
     const items = [['mine', 'As minhas']];
     if (isMgr()) items.push(['pending', 'Por aprovar'], ['team', 'Equipa']);
     const bar = tabsBar(items, tab, (v) => { tab = v; load(); });
     const period = periodPicker(from, to, (a, b) => { from = a; to = b; load(); });
     view.append(formBox, bar, period, box);
-    const catLabel = (c) => (CATS.find(([k]) => k === c) || [, c])[1];
 
-    async function expenseForm(x) {
-      const services = await myServiceOptions();
-      const evMap = new Map(services.map((s) => [s.event_id, `${s.code} · ${s.event_title}`]));
-      if (x && x.event_id && !evMap.has(x.event_id)) evMap.set(x.event_id, `${x.event_code} · ${x.event_title}`);
-      const f = {
-        spent_on: inp('date', x ? x.spent_on : today()),
-        category: sel(CATS, x ? x.category : 'combustivel'),
-        km: inp('number', x && x.km !== null ? x.km : '', { min: '0', step: '0.1', placeholder: 'Só para quilómetros' }),
-        amount: inp('number', x ? x.amount : '', { min: '0', step: '0.01', placeholder: '0,00' }),
-        event_id: sel([...evMap], x ? x.event_id : '', '— nenhum —'),
-        description: inp('text', x ? x.description : '', { maxlength: '300', placeholder: 'Ex.: gasóleo carrinha Lisboa → Porto' }),
-      };
-      let fileId = x ? x.file_id : null;
-      const fileInfo = el('span', { class: 'muted' }, x && x.file_name ? `📎 ${x.file_name}` : 'Sem recibo');
-      const fileIn = el('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png,.webp,.heic' });
-      fileIn.addEventListener('change', async () => {
-        const file = fileIn.files[0]; if (!file) return;
-        fileInfo.textContent = 'A carregar…';
-        const r = await AV.upload(`/api/files?scope=expense&name=${encodeURIComponent(file.name)}`, file, (p) => { fileInfo.textContent = `A carregar… ${p}%`; });
-        if (!r.ok) { fileInfo.textContent = r.data.message; return; }
-        fileId = r.data.id; fileInfo.textContent = `📎 ${file.name}`;
-      });
-      const kmHint = el('span', { class: 'muted' });
-      const sync = () => { f.km.parentElement.hidden = f.category.value !== 'km'; kmHint.textContent = f.category.value === 'km' ? 'Deixe o valor vazio para calcular pelos km × valor/km da sua ficha.' : ''; };
-      f.category.addEventListener('change', sync);
-      const msg = el('div', { class: 'msg error', hidden: '' });
-      const form = el('form', { class: 'card form inline-form', novalidate: '' },
-        el('h3', {}, x ? 'Editar despesa' : 'Nova despesa'),
-        el('div', { class: 'grid2' }, field('Data', f.spent_on), field('Categoria', f.category), field('Quilómetros', f.km), field('Valor (€)', f.amount),
-          field('Evento', f.event_id), field('Descrição', f.description), field('Recibo / fatura (foto ou PDF)', el('div', {}, fileIn, ' ', fileInfo), true)),
-        kmHint, msg,
-        el('div', { class: 'form-actions' }, el('button', { type: 'submit', class: 'btn' }, 'Guardar'), el('button', { type: 'button', class: 'ghost', onclick: () => formBox.replaceChildren() }, 'Cancelar')));
-      form.addEventListener('submit', async (ev) => {
-        ev.preventDefault();
-        const body = { spent_on: f.spent_on.value, category: f.category.value, km: f.km.value, amount: f.amount.value, event_id: f.event_id.value || null, description: f.description.value, file_id: fileId };
-        const r = x ? await api('PUT', `/api/expenses/${x.id}`, body) : await api('POST', '/api/expenses', body);
-        if (!r.ok) { msg.textContent = r.data.message; msg.hidden = false; return; }
-        formBox.replaceChildren(); toast('Despesa guardada'); load();
-      });
-      formBox.replaceChildren(form); sync();
-    }
-    addBtn.addEventListener('click', () => expenseForm(null));
+    const expenseFormHere = (x) => expenseForm(formBox, x, load);
+    addBtn.addEventListener('click', () => expenseFormHere(null));
 
     async function load() {
       period.hidden = tab === 'pending';
       const { ok, data } = await api('GET', `/api/expenses?scope=${tab}&from=${from}&to=${to}`);
       if (!ok) { box.replaceChildren(errorBox(data.message)); return; }
-      CATS = data.categories;
       const total = data.expenses.filter((x) => x.status !== 'rejeitada').reduce((s, x) => s + x.amount, 0);
-      const rows = data.expenses.map((x) => {
-        const mine = x.person_id === data.myPersonId;
-        const acts = el('div', { class: 'my-actions' }, pill(STATUS_X, x.status));
-        if (x.invoice_id) acts.append(el('span', { class: 'pill accent' }, 'Faturada'));
-        if (data.canManage && x.status === 'pendente' && !mine) {
-          acts.append(el('button', { class: 'btn', onclick: async () => { const r = await api('POST', `/api/expenses/${x.id}/decide`, { approve: true }); toast(r.ok ? 'Aprovada' : r.data.message); load(); } }, 'Aprovar'),
-            el('button', { class: 'ghost', onclick: async () => { const note = window.prompt('Motivo (enviado à pessoa):'); if (note === null) return; const r = await api('POST', `/api/expenses/${x.id}/decide`, { approve: false, note }); toast(r.ok ? 'Recusada' : r.data.message); load(); } }, 'Recusar'));
-        }
-        if (data.canPay && x.status === 'aprovada' && !x.invoice_id) {
-          acts.append(el('button', { class: 'link-btn', onclick: async () => { if (!window.confirm('Marcar como reembolsada/paga?')) return; const r = await api('POST', `/api/expenses/${x.id}/paid`); toast(r.ok ? 'Marcada como paga' : r.data.message); load(); } }, 'Marcar paga'));
-        }
-        if (!x.invoice_id && (data.canManage || (mine && x.status === 'pendente'))) {
-          acts.append(el('button', { class: 'link-btn', onclick: () => expenseForm(x) }, 'Editar'),
-            el('button', { class: 'link-btn', onclick: async () => { if (!window.confirm('Apagar esta despesa?')) return; const r = await api('DELETE', `/api/expenses/${x.id}`); toast(r.ok ? 'Apagada' : r.data.message); load(); } }, 'Apagar'));
-        }
-        return el('div', { class: 'my-svc' + (x.status === 'rejeitada' ? ' declined' : '') },
-          el('div', { class: 'my-date' }, el('strong', {}, x.spent_on.slice(8, 10)), el('span', {}, `${x.spent_on.slice(5, 7)}/${x.spent_on.slice(2, 4)}`)),
-          el('div', { class: 'grow' },
-            tab !== 'mine' ? el('strong', {}, x.person + ' ') : '',
-            el('strong', {}, eur(x.amount)), el('span', { class: 'muted' }, ` · ${catLabel(x.category)}${x.km ? ` · ${num(x.km)} km` : ''}`),
-            x.description ? el('div', {}, x.description) : '',
-            x.event_code ? el('div', {}, el('a', { href: `#/eventos/${x.event_id}` }, `${x.event_code} · ${x.event_title}`)) : '',
-            x.file_id ? el('div', {}, el('a', { href: `/api/files/${x.file_id}`, target: '_blank', rel: 'noopener' }, `📎 ${x.file_name || 'Recibo'}`)) : el('div', { class: 'muted' }, 'Sem recibo'),
-            x.decision_note ? el('div', { class: 'muted' }, `${x.decided_by || ''}: “${x.decision_note}”`) : ''),
-          acts);
-      });
+      const rows = data.expenses.map((x) => expenseRow(x, data, load, expenseFormHere, tab !== 'mine'));
       box.replaceChildren(el('div', { class: 'card' },
         el('div', { class: 'toolbar' }, el('div', { class: 'grow sum-line' }, 'Total: ', el('strong', {}, eur(total)), el('span', { class: 'muted' }, ` · ${data.expenses.length} despesa(s)`)),
           tab !== 'pending' ? csvLink('despesas', from, to, tab === 'mine' ? '&scope=mine' : '') : ''),
@@ -550,6 +741,95 @@ window.AV_EXT.push((ctx) => {
     load();
   }
 
+  // ---------------- No ecrã do evento: despesas e horas ----------------
+  function eventMoneyCard(eventId) {
+    const wrap = el('div');
+    const formBox = el('div');
+    const expCard = el('div', { class: 'card' });
+    const hrsCard = el('div', { class: 'card' });
+    wrap.append(formBox, expCard);
+    if (isMgr()) wrap.append(hrsCard);
+    const addBtn = el('button', { class: 'btn sm', onclick: () => expenseForm(formBox, null, loadExp, { event_id: eventId }) }, '+ Despesa');
+
+    async function loadExp() {
+      const { ok, data } = await api('GET', `/api/expenses?event=${eventId}&scope=${isMgr() ? 'team' : 'mine'}`);
+      if (!ok) { expCard.replaceChildren(errorBox(data.message)); return; }
+      data.hideEvent = true;
+      const list = data.expenses;
+      const pend = list.filter((x) => x.status === 'pendente');
+      const approved = list.filter((x) => ['aprovada', 'paga'].includes(x.status)).reduce((s, x) => s + x.amount, 0);
+      const head = el('div', { class: 'section-head' }, el('h2', {}, isMgr() ? `Despesas da equipa${list.length ? ` (${list.length})` : ''}` : 'As minhas despesas'), addBtn);
+      const tools = [];
+      if (isMgr() && list.length) {
+        if (pend.length) {
+          tools.push(el('button', { class: 'btn sm', onclick: async () => {
+            if (!window.confirm(`Aprovar as ${pend.length} despesa(s) pendentes?`)) return;
+            const r = await api('POST', '/api/expenses/decide-bulk', { ids: pend.map((x) => x.id), approve: true });
+            toast(r.ok ? `${r.data.count} aprovada(s)` : r.data.message); loadExp();
+          } }, `✔ Aprovar todas (${pend.length})`));
+        }
+        tools.push(el('a', { class: 'ghost sm', href: `#/eventos/${eventId}/despesas` }, '📄 Relatório PDF'),
+          el('a', { class: 'ghost sm', href: `/api/events/${eventId}/expenses.zip`, download: '' }, '⬇ Excel + fotos (ZIP)'));
+      }
+      expCard.replaceChildren(head,
+        list.length ? el('div', { class: 'sum-line' }, 'Aprovado: ', el('strong', {}, eur(approved)), pend.length ? el('span', { class: 'pill warn' }, ` ${pend.length} por aprovar`) : (isMgr() ? el('span', { class: 'pill on' }, ' tudo decidido ✔') : '')) : '',
+        tools.length ? el('div', { class: 'toolbar wrap' }, ...tools) : '',
+        list.length ? el('div', {}, ...list.map((x) => expenseRow(x, data, loadExp, (y) => expenseForm(formBox, y, loadExp), isMgr()))) : el('p', { class: 'muted' }, 'Sem despesas neste evento.'));
+    }
+
+    async function loadHrs() {
+      const { ok, data } = await api('GET', `/api/time?scope=team&event=${eventId}`);
+      if (!ok) { hrsCard.replaceChildren(errorBox(data.message)); return; }
+      const done = data.entries.filter((t) => t.end_at);
+      const pend = done.filter((t) => t.status === 'registado');
+      const byP = new Map();
+      for (const t of done) { if (t.status === 'rejeitado') continue; const k = t.person; byP.set(k, (byP.get(k) || 0) + t.minutes); }
+      hrsCard.replaceChildren(el('div', { class: 'section-head' }, el('h2', {}, 'Horas da equipa'),
+        pend.length ? el('button', { class: 'btn sm', onclick: async () => {
+          const r = await api('POST', '/api/time/decide', { ids: pend.map((t) => t.id), approve: true });
+          toast(r.ok ? `${r.data.count} registo(s) aprovado(s)` : r.data.message); loadHrs();
+        } }, `✔ Aprovar horas (${pend.length})`) : ''),
+        done.length ? el('div', { class: 'hours-sum' }, ...[...byP].sort((a, b) => b[1] - a[1]).map(([n, m]) => el('div', {}, el('span', {}, n), el('strong', {}, hm(m)))))
+          : el('p', { class: 'muted' }, 'Ainda sem horas registadas neste evento.'),
+        data.entries.length ? el('details', {}, el('summary', {}, `Ver registos (${data.entries.length})`),
+          ...data.entries.map((t) => el('div', { class: 'mini-row' }, el('span', {}, `${t.person} · ${fmtD(t.start_at).slice(0, 5)} ${fmtT(t.start_at)}–${t.end_at ? fmtT(t.end_at) : '…'}`),
+            el('span', {}, t.end_at ? hm(t.minutes) : 'em curso', ' ', pill(STATUS_T, t.status))))) : '');
+    }
+    loadExp(); if (isMgr()) loadHrs();
+    return wrap;
+  }
+
+  // Relatório de despesas do evento (para imprimir / guardar PDF, com as fotografias)
+  async function eventExpensesReport(eventId) {
+    const { ok, data } = await api('GET', `/api/events/${eventId}/expenses-report`);
+    if (!ok) { setTitle('Despesas'); view.append(errorBox(data.message)); return; }
+    const e = data.event;
+    setTitle(`Despesas · ${e.code}`, [el('a', { class: 'ghost', href: `#/eventos/${eventId}` }, '‹ Evento'), printBtn(),
+      el('a', { class: 'ghost', href: `/api/events/${eventId}/expenses.zip`, download: '' }, '⬇ Excel + fotos')]);
+    const cat = (c) => (data.categories.find(([k]) => k === c) || [, c])[1];
+    const people = [...new Set(data.expenses.map((x) => x.person))];
+    view.append(
+      data.pending ? el('div', { class: 'card today-alert no-print' }, `⚠ Ainda há ${data.pending} despesa(s) por aprovar. O relatório mostra o estado actual.`) : '',
+      el('div', { class: 'card invoice-doc' },
+        el('div', { class: 'inv-head' }, el('div', {}, el('h2', {}, 'Relatório de despesas'), el('div', { class: 'muted' }, `${data.company} · ${e.code} — ${e.title}`)),
+          el('div', { class: 'muted' }, `${fmtD(e.start_d)} a ${fmtD(e.end_d)}`, e.client ? el('div', {}, e.client) : '', e.location ? el('div', {}, e.location) : '')),
+        el('table', { class: 'data static' },
+          el('thead', {}, el('tr', {}, ...['N.º', 'Data', 'Pessoa', 'Categoria', 'Descrição', 'Valor', 'Estado'].map((h) => el('th', {}, h)))),
+          el('tbody', {}, ...data.expenses.map((x, i) => el('tr', {}, el('td', {}, String(i + 1)), el('td', {}, fmtD(x.spent_on)), el('td', {}, x.person), el('td', {}, cat(x.category) + (x.km ? ` (${num(x.km)} km)` : '')),
+            el('td', {}, x.description || ''), el('td', {}, eur(x.amount)), el('td', {}, pill(STATUS_X, x.status)))))),
+        el('div', { class: 'inv-totals' },
+          ...people.map((p) => el('div', {}, el('span', {}, p), el('span', {}, eur(data.expenses.filter((x) => x.person === p && ['aprovada', 'paga'].includes(x.status)).reduce((s, x) => s + x.amount, 0))))),
+          el('div', { class: 'grand' }, el('span', {}, 'Total aprovado'), el('span', {}, eur(data.totals.aprovado))),
+          data.totals.pendente ? el('div', {}, el('span', { class: 'muted' }, 'Por aprovar'), el('span', { class: 'muted' }, eur(data.totals.pendente))) : ''),
+        el('h3', {}, 'Faturas'),
+        el('div', { class: 'receipts' }, ...data.expenses.filter((x) => x.file_id).map((x) => {
+          const i = data.expenses.indexOf(x) + 1;
+          const cap = el('figcaption', {}, `N.º ${i} · ${x.person} · ${fmtD(x.spent_on)} · ${cat(x.category)} · ${eur(x.amount)}`);
+          return el('figure', {}, x.file_mime && x.file_mime.startsWith('image/') ? el('img', { src: `/api/files/${x.file_id}`, alt: `Fatura ${i}` })
+            : el('a', { href: `/api/files/${x.file_id}`, target: '_blank', rel: 'noopener' }, `📎 ${x.file_name || 'PDF'} (abrir)`), cap);
+        }))));
+  }
+
   // ---------------- Página: Estatísticas ----------------
   function bars(rows, { valueFmt = (v) => num(v), labelFmt = (k) => k } = {}) {
     if (!rows.length) return el('p', { class: 'muted' }, 'Sem dados.');
@@ -663,13 +943,15 @@ window.AV_EXT.push((ctx) => {
     return card;
   }
 
-  window.AV_MONEY = { timeForm, clockCard, costsCard, kmForm, hm };
+  window.AV_MONEY = { timeForm, clockCard, costsCard, kmForm, hm, eventMoneyCard, expenseQuick };
   return [
+    [/^hoje$/, todayView],
     [/^horas$/, hoursView],
     [/^despesas$/, expensesView],
     [/^faturacao$/, billingView],
     [/^faturacao\/(\d+)$/, (m) => invoiceView(Number(m[1]))],
     [/^estatisticas$/, statsView],
+    [/^eventos\/(\d+)\/despesas$/, (m) => eventExpensesReport(Number(m[1]))],
     [/^quilometros$/, kmView],
   ];
 });

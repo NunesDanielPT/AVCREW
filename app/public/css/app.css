@@ -598,3 +598,68 @@ th.sorted { color: var(--accent); }
   a { color: #000 !important; text-decoration: none; }
   .hbar .fill, .vbar .fill { background: #555 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ===== Hoje / ponto com tipo de trabalho (pensado para telemóvel) ===== */
+.today-hi { font-size: 18px; margin: 0 0 10px; color: var(--muted); }
+.clock-card { display: block; }
+.clock-card .clock-state { margin-bottom: 12px; font-size: 16px; }
+.clock-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.btn.big { font-size: 17px; padding: 14px 22px; border-radius: 12px; }
+.btn.sm, .ghost.sm { font-size: 13px; padding: 6px 10px; }
+.clock-panel { margin-top: 10px; }
+.clock-panel:empty { display: none; }
+.lbl { display: block; font-weight: 600; margin: 12px 0 6px; }
+.choice { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.choice-btn { display: flex; align-items: center; gap: 10px; text-align: left; padding: 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface-2); color: var(--text); min-height: 56px; cursor: pointer; font: inherit; }
+.choice-btn .ic { font-size: 22px; line-height: 1; }
+.choice-btn small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.choice-btn.on { border-color: var(--accent); background: var(--accent-soft); }
+.choice-btn.disabled { opacity: .45; }
+.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 14px; }
+.quick-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 4px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; }
+.quick-btn span { font-size: 22px; }
+.today-alert { display: block; border-color: var(--warn); background: var(--warn-soft); color: var(--text); text-decoration: none; font-weight: 600; }
+.today-svc { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.today-svc:last-child { border-bottom: 0; }
+.today-svc a { color: var(--text); text-decoration: none; }
+.today-svc small { display: block; }
+/* despesas */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.chip.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.photo-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.hidden-file { display: none; }
+.req { color: var(--err); font-weight: 600; }
+.receipt-thumb img { max-width: 160px; max-height: 160px; border-radius: 8px; margin-top: 8px; border: 1px solid var(--line); }
+.exp-photo { flex: 0 0 56px; }
+.exp-photo img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.toolbar.wrap { flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.hours-sum { display: grid; gap: 4px; margin: 6px 0 10px; }
+.hours-sum > div, .mini-row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
+.receipts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.receipts figure { margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 6px; break-inside: avoid; }
+.receipts img { width: 100%; height: auto; display: block; border-radius: 4px; }
+.receipts figcaption { font-size: 12px; margin-top: 4px; }
+/* contadores no menu */
+.nav a .badge { float: right; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 18px; }
+.burger { position: relative; }
+.burger .dot-badge { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+
+/* ===== Telemóvel: leve e simples ===== */
+@media (max-width: 640px) {
+  .quick { grid-template-columns: repeat(4, 1fr); }
+  .choice { grid-template-columns: 1fr; }
+  .clock-actions .btn.big { flex: 1 1 100%; }
+  .card { padding: 14px; }
+  .grid2 { grid-template-columns: 1fr !important; }
+  input, select, textarea { font-size: 16px !important; } /* evita zoom automático no iPhone */
+  .receipts { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 640px), (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .card, .side, .top { box-shadow: none !important; backdrop-filter: none !important; }
+}
+@media print {
+  .receipts { grid-template-columns: 1fr 1fr; }
+  .receipts img { max-height: 120mm; object-fit: contain; }
+}

@@ -104,9 +104,41 @@
   $('scrim').addEventListener('click', closeMenu);
 
   // ---------- Notificações ----------
+  // Contadores no menu: o que precisa de atenção (pedidos, aprovações) + notificações por ler dessa secção
+  let lastNotifs = [];
+  async function loadBadges(notifs = lastNotifs) {
+    lastNotifs = notifs || [];
+    const r = await api('GET', '/api/badges');
+    const counts = { ...(r.ok ? r.data.badges : {}) };
+    const extra = {};
+    for (const n of notifs || []) {
+      if (n.read_at || !n.link) continue;
+      const route = n.link.replace(/^#\/?/, '').split(/[/?]/)[0];
+      if (route) extra[route] = (extra[route] || 0) + 1;
+    }
+    for (const [k, v] of Object.entries(extra)) if (!counts[k]) counts[k] = v;
+    let any = 0;
+    document.querySelectorAll('#nav a[data-route]').forEach((a) => {
+      const key = a.dataset.route.split('/')[0];
+      let b = a.querySelector('.badge');
+      const n = counts[key] || 0;
+      if (!n) { if (b) b.remove(); return; }
+      if (!b) { b = el('span', { class: 'badge' }); a.append(b); }
+      b.textContent = n > 99 ? '99+' : String(n);
+      any += n;
+    });
+    const burger = $('burger');
+    if (burger) {
+      let d = burger.querySelector('.dot-badge');
+      if (any && !d) burger.append(el('span', { class: 'dot-badge' }));
+      if (!any && d) d.remove();
+    }
+  }
+
   async function loadNotifications() {
     const { ok, data } = await api('GET', '/api/notifications');
     if (!ok) return;
+    loadBadges(data.items);
     const badge = $('bell-count');
     badge.hidden = !data.unread;
     badge.textContent = data.unread > 99 ? '99+' : String(data.unread);
@@ -139,7 +171,8 @@
 
   // ---------- Router ----------
   const routes = [
-    [/^$/, () => { location.replace('#/calendario'); }],
+    // Início: "Hoje" (ponto) para quem trabalha no terreno e no telemóvel; calendário para responsáveis no computador
+    [/^$/, () => { location.replace(state.me.role.level < 50 || window.innerWidth < 760 ? '#/hoje' : '#/calendario'); }],
     [/^painel$/, dashboard],
     [/^dados\/([a-z_]+)$/, (m) => resourceList(m[1])],
     [/^dados\/([a-z_]+)\/novo$/, (m) => resourceForm(m[1], null)],
@@ -152,7 +185,9 @@
   // Módulos extra (events.js, calendar.js) registam as suas rotas aqui
   const ctx = { el, api, $, view, state, setTitle, toast, errorBox, fmtDate, fmtDateTime, debounce, getOptions, ensureDatalist, initials, loadNotifications, route };
   for (const ext of window.AV_EXT || []) routes.push(...ext(ctx));
+  let badgeTimer = null;
   async function route() {
+    clearTimeout(badgeTimer); badgeTimer = setTimeout(() => loadBadges(), 1500);
     const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
     state.query = new URLSearchParams(qs || '');
     closeMenu();

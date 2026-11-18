@@ -219,6 +219,61 @@ router.get('/tenants/:id/users', ah(async (req, res) => {
   res.json({ users: rows, smtpEnabled: await mailer.enabled() });
 }));
 
+// Perfis e pessoas sem conta (para o formulário de nova conta)
+router.get('/tenants/:id/user-options', ah(async (req, res) => {
+  const t = await loadTenant(req, res); if (!t) return;
+  const tp = T.getTenantPool(t);
+  const [roles] = await tp.query('SELECT code, name, level FROM roles ORDER BY level DESC');
+  const [people] = await tp.query(
+    "SELECT id, CONCAT_WS(' ', first_name, last_name) AS name, email, type FROM people WHERE user_id IS NULL AND is_active = 1 ORDER BY first_name, last_name LIMIT 1000");
+  res.json({ roles, people, smtpEnabled: await mailer.enabled() });
+}));
+
+// Criar conta numa empresa (qualquer perfil, incluindo Admin)
+router.post('/tenants/:id/users', ah(async (req, res) => {
+  const t = await loadTenant(req, res); if (!t) return;
+  const tp = T.getTenantPool(t);
+  const b = req.body || {};
+  const fullName = str(b.fullName, 150);
+  const username = str(b.username, 64).toLowerCase();
+  const email = str(b.email, 190).toLowerCase() || null;
+  const personId = b.personId ? Number(b.personId) : null;
+  const [[role]] = await tp.execute('SELECT id, code, level FROM roles WHERE code = ?', [String(b.roleCode || '')]);
+  const errs = [];
+  if (fullName.length < 2) errs.push('Indique o nome.');
+  if (!/^[a-z0-9._-]{3,64}$/.test(username)) errs.push('Utilizador: 3–64 caracteres (letras minúsculas, números, . _ -).');
+  if (email && !EMAIL_RE.test(email)) errs.push('Email inválido.');
+  if (!role) errs.push('Escolha um perfil.');
+  if (personId !== null && (!Number.isInteger(personId) || personId <= 0)) errs.push('Pessoa inválida.');
+  if (errs.length) return res.status(400).json({ error: 'VALIDATION', message: errs.join(' ') });
+  if (personId) {
+    const [[p]] = await tp.execute('SELECT id, user_id FROM people WHERE id = ?', [personId]);
+    if (!p) return res.status(400).json({ error: 'VALIDATION', message: 'Pessoa não encontrada.' });
+    if (p.user_id) return res.status(409).json({ error: 'HAS_ACCOUNT', message: 'Essa pessoa já tem conta.' });
+  }
+  const tempPassword = generatePassword(16);
+  const conn = await tp.getConnection();
+  let newId;
+  try {
+    await conn.beginTransaction();
+    const [r] = await conn.execute(
+      'INSERT INTO users (username, email, full_name, password_hash, role_id, must_change_password) VALUES (?, ?, ?, ?, ?, 1)',
+      [username, email, fullName, await hashPassword(tempPassword), role.id]);
+    newId = r.insertId;
+    if (personId) await conn.execute('UPDATE people SET user_id = ? WHERE id = ? AND user_id IS NULL', [newId, personId]);
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'DUPLICATE', message: 'Esse utilizador ou email já existe nesta empresa.' });
+    throw err;
+  } finally { conn.release(); }
+  await adminAudit(req)('TENANT_USER_CREATED', { username: req.admin.username, tenantId: t.id, details: { user: username, role: role.code } });
+  await tenantAudit(tp, req, 'SUPERADMIN_USER_CREATED', { username: `superadmin:${req.admin.username}`, details: { id: newId, user: username, role: role.code } });
+  let emailResult = null;
+  if (b.sendEmail) emailResult = await sendAccessEmail(tenantReq(req, t), { to: email, name: fullName, username, password: tempPassword });
+  res.status(201).json({ ok: true, id: newId, username, email, tempPassword, emailResult, company: t.slug });
+}));
+
 async function loadTenantUser(req, res) {
   const t = await loadTenant(req, res); if (!t) return null;
   const uid = Number(req.params.uid);

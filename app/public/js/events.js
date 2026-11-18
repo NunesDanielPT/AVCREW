@@ -273,6 +273,7 @@ window.AV_EXT.push((ctx) => {
     }
 
     // ----- Custos (Moderação e Admin) -----
+    if (window.AV_MONEY) view.append(window.AV_MONEY.eventMoneyCard(id));
     if (window.AV_MONEY && ctx.state.me.role.level >= 60) view.append(window.AV_MONEY.costsCard(id));
 
     // ----- Documentos -----

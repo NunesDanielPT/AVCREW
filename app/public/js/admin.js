@@ -163,8 +163,45 @@
     view.append(dataForm);
 
     // Contas
-    const usersPanel = el('section', { class: 'panel' }, el('h3', {}, 'Contas desta empresa'));
+    const addUserBtn = el('button', { class: 'btn-sm primary' }, '+ Nova conta');
+    const usersPanel = el('section', { class: 'panel' }, el('div', { class: 'panel-head' }, el('h3', {}, 'Contas desta empresa'), addUserBtn));
     const credBox = el('div');
+    addUserBtn.addEventListener('click', async () => {
+      const o = await api('GET', `/api/admin/tenants/${id}/user-options`);
+      if (!o.ok) return toast(o.data.message || 'Erro');
+      const sel = (opts, v) => { const s = el('select', {}, ...opts.map(([a, b]) => el('option', { value: String(a) }, b))); s.value = v; return s; };
+      const uf = {
+        person: sel([['', '— sem ficha de pessoa —'], ...o.data.people.map((p) => [p.id, `${p.name}${p.email ? ' · ' + p.email : ''}`])], ''),
+        name: inp('text', '', { maxlength: '150' }), user: inp('text', '', { maxlength: '64', placeholder: 'ex.: joao.silva', autocapitalize: 'none' }),
+        email: inp('email', '', { maxlength: '190' }),
+        role: sel(o.data.roles.map((r) => [r.code, `${r.name} (nível ${r.level})`]), (o.data.roles.find((r) => r.level === 20) || o.data.roles[0]).code),
+        send: inp('checkbox', o.data.smtpEnabled),
+      };
+      if (!o.data.smtpEnabled) uf.send.disabled = true;
+      uf.person.addEventListener('change', () => {
+        const p = o.data.people.find((x) => String(x.id) === uf.person.value);
+        if (!p) return;
+        uf.name.value = p.name; if (p.email) uf.email.value = p.email;
+        uf.user.value = p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean).slice(0, 1).concat(p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).slice(-1)).join('.').replace(/[^a-z0-9._-]/g, '');
+        if (p.type === 'freelancer' || p.type === 'prestador') uf.role.value = (o.data.roles.find((r) => r.level === 10) || {}).code || uf.role.value;
+      });
+      const um = msgBox();
+      const form = el('form', { class: 'card-form', novalidate: '' }, el('h3', {}, 'Nova conta nesta empresa'),
+        el('div', { class: 'cols' }, field('Ligar a uma pessoa (opcional)', uf.person), field('Nome', uf.name), field('Utilizador', uf.user), field('Email', uf.email), field('Perfil', uf.role)),
+        el('label', { class: 'check' }, uf.send, ' Enviar os dados de acesso por email', o.data.smtpEnabled ? '' : el('small', { class: 'hint' }, ' (configure o email em Email & definições)')),
+        um,
+        el('div', { class: 'actions' }, el('button', { type: 'submit', class: 'btn-sm primary' }, 'Criar conta'), el('button', { type: 'button', class: 'btn-sm', onclick: () => credBox.replaceChildren() }, 'Cancelar')));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const r = await api('POST', `/api/admin/tenants/${id}/users`, { personId: uf.person.value || null, fullName: uf.name.value, username: uf.user.value, email: uf.email.value, roleCode: uf.role.value, sendEmail: uf.send.checked });
+        if (!r.ok) return say(um, r.data.message || 'Não foi possível criar a conta.');
+        credBox.replaceChildren(credsCard(`Conta criada ✔ — ${uf.name.value}`, { ...r.data, slug: t.slug },
+          baseDomain ? `https://${t.slug}.${baseDomain}/login` : `${location.origin}/login`, r.data.emailResult));
+        loadUsers();
+      });
+      credBox.replaceChildren(form);
+      uf.person.focus();
+    });
     const tbody = el('tbody');
     usersPanel.append(credBox, el('div', { class: 'table-wrap' }, el('table', { class: 'list' },
       el('thead', {}, el('tr', {}, ...['Nome', 'Perfil', 'Estado', 'Último acesso', ''].map((h) => el('th', {}, h)))), tbody)));

@@ -90,6 +90,11 @@ function send(res, tenantId, f, download) {
   fs.createReadStream(p).pipe(res);
 }
 
+// Lê um ficheiro para memória (exportações); devolve null se faltar
+function read(tenantId, uuid) {
+  try { return fs.readFileSync(filePath(tenantId, uuid)); } catch { return null; }
+}
+
 function remove(tenantId, uuid) {
   try { fs.rmSync(filePath(tenantId, uuid), { force: true }); } catch { /* ignorar */ }
 }
@@ -97,4 +102,4 @@ function removeTenant(tenantId) {
   try { fs.rmSync(tenantDir(tenantId), { recursive: true, force: true }); } catch { /* ignorar */ }
 }
 
-module.exports = { TYPES, MAX_SIZE, receive, send, remove, removeTenant, extOf };
+module.exports = { TYPES, MAX_SIZE, receive, send, read, remove, removeTenant, extOf };

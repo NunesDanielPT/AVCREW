@@ -93,16 +93,18 @@ async function validate(req, b, existing) {
   }
   const eventId = b.event_id ? pid(b.event_id) : null;
   if (eventId) { const [[e]] = await req.tpool.execute('SELECT id FROM events WHERE id = ?', [eventId]); if (!e) return { err: 'Evento inválido.' }; }
-  return { v: { vehicle_id: vehicleId, person_id: personId, department_id: deptId, event_id: eventId, log_date: b.log_date, odometer_start: start, odometer_end: end, note: str(b.note, 300) || null } };
+  let teId = b.time_entry_id ? pid(b.time_entry_id) : (existing ? existing.time_entry_id : null);
+  if (teId) { const [[t]] = await req.tpool.execute('SELECT id FROM time_entries WHERE id = ? AND person_id = ?', [teId, personId]); if (!t) teId = null; }
+  return { v: { vehicle_id: vehicleId, person_id: personId, department_id: deptId, event_id: eventId, time_entry_id: teId, log_date: b.log_date, odometer_start: start, odometer_end: end, note: str(b.note, 300) || null } };
 }
 
 router.post('/km', ah(async (req, res) => {
   const { v, err } = await validate(req, req.body || {});
   if (err) return bad(res, err);
   const [r] = await req.tpool.execute(
-    `INSERT INTO vehicle_km_logs (vehicle_id, person_id, department_id, event_id, log_date, odometer_start, odometer_end, note, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [v.vehicle_id, v.person_id, v.department_id, v.event_id, v.log_date, v.odometer_start, v.odometer_end, v.note, req.user.id]);
+    `INSERT INTO vehicle_km_logs (vehicle_id, person_id, department_id, event_id, time_entry_id, log_date, odometer_start, odometer_end, note, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [v.vehicle_id, v.person_id, v.department_id, v.event_id, v.time_entry_id, v.log_date, v.odometer_start, v.odometer_end, v.note, req.user.id]);
   await recompute(req.tpool, v.vehicle_id);
   const [[row]] = await req.tpool.execute('SELECT distance FROM vehicle_km_logs WHERE id = ?', [r.insertId]);
   await audit(req, 'KM_LOGGED', { id: r.insertId, vehicle: v.vehicle_id, km: v.odometer_end });
