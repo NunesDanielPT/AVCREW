@@ -49,6 +49,17 @@ module.exports = {
     user: process.env.PROVISIONER_DB_USER || 'avcrew_provisioner',
     password: required('PROVISIONER_DB_PASSWORD'),
   },
+  // Endereço público usado nos emails quando não há BASE_DOMAIN (ex.: http://192.168.0.47:8090)
+  publicUrl: (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
+  // Envio de email (opcional). Sem SMTP_HOST, o envio fica desligado.
+  smtp: {
+    host: (process.env.SMTP_HOST || '').trim(),
+    port: parseInt(process.env.SMTP_PORT || '587', 10),
+    secure: (process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',
+    user: (process.env.SMTP_USER || '').trim(),
+    pass: process.env.SMTP_PASS || '',
+    from: (process.env.SMTP_FROM || process.env.SMTP_USER || '').trim(),
+  },
   superadmin: {
     username: (process.env.SUPERADMIN_USERNAME || 'daniel.nunes').trim().toLowerCase(),
     fullName: (process.env.SUPERADMIN_FULLNAME || 'Daniel Nunes').trim(),

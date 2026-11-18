@@ -2,7 +2,9 @@
 // Contas de acesso dentro de uma empresa.
 // Regra: só se gerem contas com nível INFERIOR ao próprio (o Admin pode também gerir outros Admins).
 const express = require('express');
-const { hashPassword, generatePassword, tenantAudit } = require('../security');
+const { hashPassword, verifyPassword, generatePassword, tenantAudit } = require('../security');
+const mailer = require('../mailer');
+const { loginInfo, sendAccessEmail } = require('../access-mail');
 const { destroySessions } = require('../auth-core');
 const { requireTenantAuth } = require('../middleware');
 
@@ -28,7 +30,11 @@ async function getRole(db, code) {
 router.get('/roles', async (req, res, next) => {
   try {
     const [roles] = await req.tpool.query('SELECT code, name, level FROM roles ORDER BY level DESC');
-    res.json({ roles: roles.filter((r) => canManageLevel(req.user, r.level)) });
+    res.json({
+      roles: roles.filter((r) => canManageLevel(req.user, r.level)),
+      smtpEnabled: mailer.enabled(),
+      access: { ...loginInfo(req), empresa: req.tenant.name },
+    });
   } catch (err) { next(err); }
 });
 
@@ -100,7 +106,12 @@ router.post('/', async (req, res, next) => {
     } finally { conn.release(); }
 
     await audit(req, 'USER_CREATED', { id: newId, username, role: role.code });
-    res.status(201).json({ ok: true, id: newId, username, tempPassword });
+    let emailResult = null;
+    if (b.sendEmail) {
+      emailResult = await sendAccessEmail(req, { to: email, name: fullName, username, password: tempPassword });
+      if (emailResult.sent) await audit(req, 'USER_ACCESS_EMAILED', { id: newId });
+    }
+    res.status(201).json({ ok: true, id: newId, username, fullName, email, tempPassword, emailResult });
   } catch (err) { next(err); }
 });
 
@@ -108,7 +119,8 @@ async function loadTarget(req, res) {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: 'BAD_ID' }); return null; }
   const [[u]] = await req.tpool.execute(
-    'SELECT u.id, u.username, r.level AS role_level FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?', [id]);
+    `SELECT u.id, u.username, u.full_name, u.email, u.password_hash, u.must_change_password, r.level AS role_level
+       FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?`, [id]);
   if (!u) { res.status(404).json({ error: 'NOT_FOUND' }); return null; }
   if (u.id === req.user.id || !canManageLevel(req.user, u.role_level)) {
     res.status(403).json({ error: 'FORBIDDEN', message: 'Não pode gerir esta conta.' }); return null;
@@ -149,7 +161,28 @@ router.post('/:id/reset-password', async (req, res, next) => {
       [await hashPassword(tempPassword), u.id]);
     await destroySessions({ type: 'tenant', tenantId: req.tenant.id, userId: u.id });
     await audit(req, 'USER_PASSWORD_RESET', { id: u.id });
-    res.json({ ok: true, username: u.username, tempPassword });
+    let emailResult = null;
+    if (req.body && req.body.sendEmail) {
+      emailResult = await sendAccessEmail(req, { to: u.email, name: u.full_name, username: u.username, password: tempPassword });
+      if (emailResult.sent) await audit(req, 'USER_ACCESS_EMAILED', { id: u.id });
+    }
+    res.json({ ok: true, username: u.username, fullName: u.full_name, email: u.email, tempPassword, emailResult });
+  } catch (err) { next(err); }
+});
+
+// Envia por email os acessos que acabaram de ser mostrados no ecrã.
+// Só funciona com a password temporária ACTUAL (ainda não usada) — não permite enviar outra coisa.
+router.post('/:id/send-access', async (req, res, next) => {
+  try {
+    const u = await loadTarget(req, res); if (!u) return;
+    const password = String((req.body && req.body.password) || '');
+    if (!u.must_change_password || !(await verifyPassword(u.password_hash, password))) {
+      return res.status(400).json({ error: 'NOT_TEMP', message: 'A password temporária já foi usada ou não corresponde. Gere uma nova password.' });
+    }
+    const r = await sendAccessEmail(req, { to: u.email, name: u.full_name, username: u.username, password });
+    if (!r.sent) return res.status(400).json({ error: 'EMAIL_NOT_SENT', message: r.reason });
+    await audit(req, 'USER_ACCESS_EMAILED', { id: u.id });
+    res.json({ ok: true, to: u.email });
   } catch (err) { next(err); }
 });
 

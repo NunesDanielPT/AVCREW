@@ -76,8 +76,10 @@ docker exec avcrew-db sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-
 Guarde também a `DATA_ENCRYPTION_KEY` fora do servidor — sem ela, uma cópia de segurança não volta a funcionar com a app.
 
 ## Próximas fases
+**Fase 1 — concluída:** dados base, utilizadores (com envio de acessos por email), eventos, serviços, escalas, viaturas, os meus serviços, calendário (mês/semana/ano/barras/planeamento), painel e a minha conta.
+
 1. ✅ Dados base (pessoas, clientes, locais, viaturas) e gestão de utilizadores da empresa
 2. ✅ Eventos & serviços com escalas, viaturas por evento e "Os meus serviços" (aceitar/recusar)
-3. Calendário como página inicial (mensal/semanal/anual/barras; Moderação e Header vêem todas as datas)
+3. ✅ Calendário como página inicial (mês, semana, ano, barras e planeamento)
 4. Documentos por evento, férias, tarefas, notificações
 5. 2FA para Super Admin e Admins

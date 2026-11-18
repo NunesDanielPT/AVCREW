@@ -68,6 +68,8 @@ function startSession(req, auth) {
       if (err) return reject(err);
       req.session.auth = auth;
       req.session.createdAt = Date.now();
+      // Informação para a lista de "sessões activas"
+      req.session.meta = { ip: req.ip, ua: String(req.get('user-agent') || '').slice(0, 200) };
       const csrfToken = issueCsrfToken(req);
       req.session.save((e) => (e ? reject(e) : resolve(csrfToken)));
     });

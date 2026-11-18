@@ -1,0 +1,80 @@
+'use strict';
+// Email de boas-vindas / acessos. O Admin edita os textos (sem HTML); o desenho é fixo e
+// compatível com Gmail/Outlook. Variáveis: {nome} {empresa} {utilizador} {password} {link} {codigo}
+
+const DEFAULT_WELCOME = {
+  subject: 'Bem-vindo(a) à plataforma da {empresa}',
+  accent: '#ff4d2e',
+  heading: 'Olá {nome},',
+  intro: 'Foi criada a sua conta na plataforma de organização de eventos da {empresa}. Aqui vai poder ver os serviços para que for escalado(a), confirmar a sua disponibilidade e consultar a informação de cada evento.',
+  outro: 'Por segurança, no primeiro acesso ser-lhe-á pedido que escolha uma nova password. Se não estava à espera deste email, ignore-o.',
+  signature: 'A equipa {empresa}',
+  replyTo: '',
+};
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fill = (tpl, vars) => String(tpl || '').replace(/\{(nome|empresa|utilizador|password|link|codigo)\}/g, (_, k) => vars[k] ?? '');
+const para = (txt) => esc(txt).split(/\n{2,}/).map((p) => p.replace(/\n/g, '<br>')).join('</p><p style="margin:0 0 14px">');
+
+function sanitizeTemplate(t = {}) {
+  const s = (v, max, def) => (typeof v === 'string' ? v.slice(0, max) : def);
+  const accent = /^#[0-9a-fA-F]{6}$/.test(t.accent || '') ? t.accent : DEFAULT_WELCOME.accent;
+  const replyTo = typeof t.replyTo === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(t.replyTo.trim()) ? t.replyTo.trim() : '';
+  return {
+    subject: s(t.subject, 200, DEFAULT_WELCOME.subject),
+    accent,
+    heading: s(t.heading, 200, DEFAULT_WELCOME.heading),
+    intro: s(t.intro, 3000, DEFAULT_WELCOME.intro),
+    outro: s(t.outro, 3000, DEFAULT_WELCOME.outro),
+    signature: s(t.signature, 300, DEFAULT_WELCOME.signature),
+    replyTo,
+  };
+}
+
+function renderWelcome(tplIn, vars) {
+  const t = sanitizeTemplate(tplIn);
+  const v = Object.fromEntries(Object.entries(vars).map(([k, val]) => [k, String(val ?? '')]));
+  const subject = fill(t.subject, v);
+  const row = (k, val, mono) => `<tr><td style="padding:6px 0;color:#6b7280;font-size:14px;width:150px">${esc(k)}</td>
+    <td style="padding:6px 0;font-size:15px;font-weight:600;${mono ? 'font-family:Consolas,Menlo,monospace;letter-spacing:.5px;' : ''}color:#111827">${esc(val)}</td></tr>`;
+
+  const html = `<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(subject)}</title></head>
+<body style="margin:0;padding:0;background:#f3f4f6;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden">
+  <tr><td style="background:#111418;padding:22px 32px">
+    <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${t.accent};vertical-align:middle"></span>
+    <span style="color:#ffffff;font-size:18px;font-weight:800;letter-spacing:1.5px;vertical-align:middle;margin-left:8px">${esc(v.empresa)}</span>
+  </td></tr>
+  <tr><td style="padding:32px 32px 8px;color:#111827;font-size:15px;line-height:1.6">
+    <h1 style="margin:0 0 16px;font-size:21px;color:#111827">${esc(fill(t.heading, v))}</h1>
+    <p style="margin:0 0 14px">${para(fill(t.intro, v))}</p>
+  </td></tr>
+  <tr><td style="padding:8px 32px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:14px 18px">
+      ${row('Endereço', v.link)}${v.codigo ? row('Código da empresa', v.codigo) : ''}${row('Utilizador', v.utilizador)}${row('Password temporária', v.password, true)}
+    </table>
+  </td></tr>
+  <tr><td align="center" style="padding:24px 32px 8px">
+    <a href="${esc(v.link)}" style="display:inline-block;background:${t.accent};color:#ffffff;text-decoration:none;font-weight:700;padding:13px 28px;border-radius:9px;font-size:15px">Entrar na plataforma</a>
+  </td></tr>
+  <tr><td style="padding:16px 32px 28px;color:#374151;font-size:14px;line-height:1.6">
+    <p style="margin:0 0 14px">${para(fill(t.outro, v))}</p>
+    <p style="margin:0;color:#111827;font-weight:600">${esc(fill(t.signature, v))}</p>
+  </td></tr>
+  <tr><td style="background:#f9fafb;padding:14px 32px;color:#9ca3af;font-size:12px;border-top:1px solid #e5e7eb">
+    Enviado através da plataforma AVCREW. Não partilhe a sua password com ninguém.
+  </td></tr>
+</table></td></tr></table></body></html>`;
+
+  const text = [
+    fill(t.heading, v), '', fill(t.intro, v), '',
+    `Endereço: ${v.link}`, v.codigo ? `Código da empresa: ${v.codigo}` : null,
+    `Utilizador: ${v.utilizador}`, `Password temporária: ${v.password}`, '',
+    fill(t.outro, v), '', fill(t.signature, v),
+  ].filter((x) => x !== null).join('\n');
+
+  return { subject, html, text, replyTo: t.replyTo };
+}
+
+module.exports = { DEFAULT_WELCOME, sanitizeTemplate, renderWelcome };

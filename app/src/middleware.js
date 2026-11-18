@@ -24,6 +24,8 @@ const unauth = (req, res) => {
 // Utilizador de uma empresa. Revalida empresa e utilizador na BD a cada pedido:
 // suspender uma empresa ou desactivar alguém tem efeito imediato.
 async function requireTenantAuth(req, res, next) {
+  // Já validado neste pedido (vários routers montados em /api) → não repetir as consultas
+  if (req.user && req.tenant && req.tpool) return next();
   try {
     const a = req.session && req.session.auth;
     if (!a || a.type !== 'tenant') return res.status(401).json({ error: 'UNAUTHENTICATED' });

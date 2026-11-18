@@ -205,6 +205,7 @@ async function get(db, r, id) {
   const row = rows[0];
   if (!row) return null;
   const out = { id: row.id, created_at: row.created_at, updated_at: row.updated_at };
+  if (row.user_id !== undefined) out.user_id = row.user_id;
   for (const f of r.fields) {
     if (f.type === 'multi') {
       const t = f.through;

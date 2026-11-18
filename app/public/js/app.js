@@ -113,18 +113,21 @@
 
   // ---------- Router ----------
   const routes = [
-    [/^$/, dashboard],
+    [/^$/, () => { location.replace('#/calendario'); }],
+    [/^painel$/, dashboard],
     [/^dados\/([a-z_]+)$/, (m) => resourceList(m[1])],
     [/^dados\/([a-z_]+)\/novo$/, (m) => resourceForm(m[1], null)],
     [/^dados\/([a-z_]+)\/(\d+)$/, (m) => resourceForm(m[1], Number(m[2]))],
     [/^utilizadores$/, usersView],
     [/^conta$/, accountView],
+    [/^definicoes$/, settingsView],
   ];
-  // Módulos extra (ex.: events.js) registam as suas rotas aqui
+  // Módulos extra (events.js, calendar.js) registam as suas rotas aqui
   const ctx = { el, api, $, view, state, setTitle, toast, errorBox, fmtDate, fmtDateTime, debounce, getOptions, ensureDatalist, initials, loadNotifications };
   for (const ext of window.AV_EXT || []) routes.push(...ext(ctx));
   async function route() {
-    const path = location.hash.replace(/^#\/?/, '');
+    const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
+    state.query = new URLSearchParams(qs || '');
     closeMenu();
     document.querySelectorAll('#nav a, .me').forEach((a) => {
       const r = a.dataset.route;
@@ -136,13 +139,18 @@
       if (m) { await fn(m); view.focus({ preventScroll: true }); window.scrollTo(0, 0); return; }
     }
     setTitle('Página não encontrada');
-    view.append(el('div', { class: 'card' }, 'Esta página não existe. ', el('a', { href: '#/' }, 'Voltar ao painel')));
+    view.append(el('div', { class: 'card' }, 'Esta página não existe. ', el('a', { href: '#/calendario' }, 'Ir para o calendário')));
   }
   window.addEventListener('hashchange', route);
 
   // ================= PAINEL =================
+  const listCard = (title, items, empty, more) => el('div', { class: 'card' }, el('h2', {}, title),
+    items.length ? el('div', { class: 'alert-list' }, ...items) : el('p', { class: 'muted' }, empty), more || '');
+  const linkItem = (href, strong, small, cls = '') => el('a', { href, class: cls }, el('strong', {}, strong), el('small', {}, small || ''));
+  const shortDate = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}${s.length > 10 ? ' ' + s.slice(11, 16) : ''}` : '');
+
   async function dashboard() {
-    setTitle('Painel');
+    setTitle('Painel', [el('a', { class: 'ghost', href: '#/calendario' }, 'Calendário')]);
     const hour = new Date().getHours();
     const greet = hour < 13 ? 'Bom dia' : hour < 20 ? 'Boa tarde' : 'Boa noite';
     view.append(el('div', { class: 'hello' },
@@ -160,37 +168,51 @@
       api('GET', `/api/r/${key}?f_is_active=1`).then(({ ok, data }) => { tile.querySelector('.n').textContent = ok ? data.total : '—'; });
     }
 
-    const mine = el('div', { class: 'card' }, el('h2', {}, 'Os meus próximos serviços'), el('p', { class: 'muted' }, 'A carregar…'));
-    view.append(mine);
+    const grid = el('div', { class: 'dash-grid' });
+    view.append(grid);
+    const slot = (title) => { const c = el('div', { class: 'card' }, el('h2', {}, title), el('p', { class: 'muted' }, 'A carregar…')); grid.append(c); return c; };
+    const sMine = slot('Os meus próximos serviços');
+    const isManager = state.me.role.level >= 50;
+    const sPending = isManager ? slot('À espera de resposta') : null;
+    const sUnder = isManager ? slot('Equipa em falta (próximas 3 semanas)') : null;
+    const sDeclined = isManager ? slot('Recusas recentes') : null;
+    const sBday = slot('Aniversários (próximos 30 dias)');
+    const sAlerts = slot('Alertas');
+
     api('GET', `/api/my/services?today=${localToday()}`).then(({ ok, data }) => {
-      if (!ok || !data.linked) { mine.remove(); return; }
+      if (!ok || !data.linked) { sMine.remove(); return; }
       const pending = data.items.filter((i) => i.status === 'solicitado').length;
       const next = data.items.filter((i) => i.status !== 'rejeitado').slice(0, 5);
-      mine.replaceChildren(el('h2', {}, 'Os meus próximos serviços'),
-        pending ? el('p', {}, el('a', { href: '#/meus-servicos', class: 'pill warn' }, `${pending} pedido${pending > 1 ? 's' : ''} à espera da sua resposta`)) : '',
-        next.length
-          ? el('div', { class: 'alert-list' }, ...next.map((i) => el('a', { href: `#/eventos/${i.event_id}` },
-            el('strong', {}, `${fmtDateTime(i.start_at)} · ${i.event_title}`),
-            el('small', {}, `${i.service_title || i.kind}${i.department ? ' · ' + i.department : ''}${i.location ? ' · ' + i.location : ''}`))))
-          : el('p', { class: 'muted' }, 'Sem serviços marcados.'),
-        el('p', {}, el('a', { href: '#/meus-servicos', class: 'link-btn' }, 'Ver todos ›')));
+      sMine.replaceWith(listCard('Os meus próximos serviços',
+        next.map((i) => linkItem(i.status === 'solicitado' ? '#/meus-servicos' : `#/eventos/${i.event_id}`, `${shortDate(i.start_at)} · ${i.event_title}`,
+          `${i.service_title || i.kind}${i.department ? ' · ' + i.department : ''}${i.status === 'solicitado' ? ' · por confirmar' : ''}`, i.status === 'solicitado' ? 'warn' : 'ok')),
+        'Sem serviços marcados.',
+        el('p', {}, pending ? el('a', { href: '#/meus-servicos', class: 'pill warn' }, `${pending} pedido${pending > 1 ? 's' : ''} por responder`) : '', ' ',
+          el('a', { href: '#/meus-servicos', class: 'link-btn' }, 'Ver todos ›'))));
     });
 
-    const alerts = el('div', { class: 'card' }, el('h2', {}, 'Alertas'), el('p', { class: 'muted' }, 'A carregar…'));
-    view.append(alerts);
+    api('GET', `/api/dashboard?today=${localToday()}`).then(({ ok, data }) => {
+      if (!ok) return;
+      sBday.replaceWith(listCard('Aniversários (próximos 30 dias)',
+        data.birthdays.map((b) => el('a', { href: `#/dados/people/${b.personId}`, class: 'bday' }, el('strong', {}, `🎂 ${b.name}`),
+          el('small', {}, `${b.date === localToday() ? 'Hoje!' : shortDate(b.date)}${b.age ? ` · faz ${b.age} anos` : ''}`))),
+        'Nenhum aniversário nos próximos 30 dias.'));
+      if (!isManager) return;
+      sPending.replaceWith(listCard(`À espera de resposta${data.pendingTotal ? ` (${data.pendingTotal})` : ''}`,
+        data.pending.map((a) => linkItem(`#/eventos/${a.event_id}`, `${a.name}`, `${a.code} · ${a.event_title} · ${shortDate(a.start_at)}${a.days_waiting ? ` · há ${a.days_waiting} dia(s)` : ''}`, 'warn')),
+        'Todos os pedidos foram respondidos. 👍'));
+      sUnder.replaceWith(listCard('Equipa em falta (próximas 3 semanas)',
+        data.understaffed.map((e) => linkItem(`#/eventos/${e.id}`, `${e.code} · ${e.title}`, `${shortDate(e.start_at)} · ${e.confirmed} de ${e.needed} marcados`, 'err')),
+        'Todos os eventos têm a equipa completa.'));
+      sDeclined.replaceWith(listCard('Recusas recentes',
+        data.declined.map((a) => linkItem(`#/eventos/${a.event_id}`, `${a.name} recusou`, `${a.code} · ${a.event_title}${a.response_note ? ` — “${a.response_note}”` : ''}`, 'err')),
+        'Sem recusas nos últimos 7 dias.'));
+    });
+
     api('GET', '/api/notifications').then(({ ok, data }) => {
       const unread = ok ? data.items.filter((n) => !n.read_at).slice(0, 6) : [];
-      alerts.replaceChildren(el('h2', {}, 'Alertas'), unread.length
-        ? el('div', { class: 'alert-list' }, ...unread.map((n) => el('a', { href: n.link || '#/' }, el('strong', {}, n.title), el('small', {}, n.body || ''))))
-        : el('p', { class: 'muted' }, 'Sem alertas pendentes. 👍'));
+      sAlerts.replaceWith(listCard('Alertas', unread.map((n) => linkItem(n.link || '#/painel', n.title, n.body)), 'Sem alertas pendentes. 👍'));
     });
-
-    view.append(el('div', { class: 'card' },
-      el('h2', {}, 'A caminho'),
-      el('p', { class: 'muted' }, 'Os próximos módulos da plataforma:'),
-      el('ul', { class: 'roadmap' },
-        el('li', {}, 'Calendário (anual, mensal, semanal, barras e planeamento)'),
-        el('li', {}, 'Painel com widgets: aniversários, aprovações, tarefas, ausências'))));
   }
 
   // ================= LISTA GENÉRICA =================
@@ -441,6 +463,17 @@
     const metaLine = id ? el('span', { class: 'meta-line' }, `Criado ${fmtDateTime(record.created_at)} · Alterado ${fmtDateTime(record.updated_at)}`) : '';
     form.append(msg);
     if (!ro) form.append(el('div', { class: 'form-actions' }, save, el('a', { class: 'ghost', href: `#/dados/${key}` }, 'Cancelar'), el('span', { class: 'spacer' }), metaLine, del));
+    // Acesso à plataforma (fichas de pessoas)
+    if (key === 'people' && id && state.me.role.level >= 50) {
+      view.append(el('div', { class: 'card access-card' },
+        el('div', { class: 'grow' }, el('h2', {}, 'Acesso à plataforma'),
+          el('p', { class: 'muted' }, record.user_id
+            ? 'Esta pessoa já tem conta: recebe pedidos de serviço e notificações.'
+            : 'Esta pessoa ainda não tem conta. Dê-lhe acesso para poder receber pedidos de serviço, ver os seus eventos e notificações.')),
+        record.user_id
+          ? el('a', { class: 'ghost', href: '#/utilizadores' }, 'Gerir acesso')
+          : el('a', { class: 'btn', href: `#/utilizadores?pessoa=${id}` }, 'Dar acesso')));
+    }
     view.append(form);
 
     form.addEventListener('submit', async (e) => {
@@ -491,38 +524,85 @@
 
     const [rolesRes, candRes] = await Promise.all([api('GET', '/api/users/roles'), api('GET', '/api/users/candidates')]);
     const roles = rolesRes.ok ? rolesRes.data.roles : [];
+    const smtp = rolesRes.ok && rolesRes.data.smtpEnabled;
+    const access = rolesRes.ok ? rolesRes.data.access : { link: location.origin + '/login', codigo: state.me.company.slug, empresa: state.me.company.name };
     const people = candRes.ok ? candRes.data.people : [];
 
     const panel = el('div');
     const box = el('div');
     view.append(el('p', { class: 'muted' },
-      'Quem tem conta consegue entrar na plataforma. Pode dar acesso a uma pessoa dos Dados base ou criar uma conta avulsa.'), panel, box);
+      'Quem tem conta consegue entrar na plataforma. Pode dar acesso a uma pessoa dos Dados base (recomendado) ou criar uma conta avulsa.',
+      state.me.role.level >= 80 ? el('span', {}, ' O texto do email de boas-vindas edita-se em ', el('a', { href: '#/definicoes' }, 'Definições'), '.') : ''), panel, box);
 
-    function showSecret(title, username, pass) {
+    const accessText = (u) => [
+      `Olá ${u.fullName || ''},`.trim(), '',
+      `Foi criada a sua conta na plataforma da ${access.empresa}.`, '',
+      `Endereço: ${access.link}`,
+      access.codigo ? `Código da empresa: ${access.codigo}` : null,
+      `Utilizador: ${u.username}`,
+      `Password temporária: ${u.tempPassword}`, '',
+      'No primeiro acesso ser-lhe-á pedido que escolha uma nova password.',
+    ].filter((x) => x !== null).join('\n');
+
+    // Painel com os acessos (mostrado uma única vez)
+    function showSecret(title, u, emailResult) {
+      const copy = el('button', { class: 'btn' }, '📋 Copiar mensagem');
+      copy.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(accessText(u)); copy.textContent = '✔ Copiado'; } catch { window.prompt('Copie o texto:', accessText(u)); }
+      });
+      const send = el('button', { class: 'ghost' }, `✉ Enviar por email${u.email ? ` para ${u.email}` : ''}`);
+      if (!smtp) { send.disabled = true; send.title = 'O envio de email ainda não foi configurado na plataforma.'; }
+      else if (!u.email) { send.disabled = true; send.title = 'Este utilizador não tem email.'; }
+      send.addEventListener('click', async () => {
+        send.disabled = true;
+        const r = await api('POST', `/api/users/${u.id}/send-access`, { password: u.tempPassword });
+        if (r.ok) { send.textContent = `✔ Email enviado para ${r.data.to}`; } else { send.disabled = false; toast(r.data.message); }
+      });
+      const status = emailResult
+        ? el('div', { class: 'msg ' + (emailResult.sent ? 'success' : 'error') }, emailResult.sent ? `✔ Email com os acessos enviado para ${u.email}.` : `O email não foi enviado: ${emailResult.reason}`)
+        : '';
       panel.replaceChildren(el('div', { class: 'secret' },
-        el('strong', {}, title),
-        el('dl', {}, el('dt', {}, 'Empresa'), el('dd', {}, state.me.company.slug),
-          el('dt', {}, 'Utilizador'), el('dd', {}, username),
-          el('dt', {}, 'Password temporária'), el('dd', {}, el('code', {}, pass))),
-        el('p', { class: 'muted' }, 'Envie por um canal seguro. Não volta a ser mostrada. Será pedida uma nova password no primeiro login.'),
-        el('button', { class: 'ghost', onclick: () => panel.replaceChildren() }, 'Fechar')));
+        el('strong', {}, title), status,
+        el('dl', {},
+          el('dt', {}, 'Endereço'), el('dd', {}, access.link),
+          access.codigo ? el('dt', {}, 'Código da empresa') : '', access.codigo ? el('dd', {}, access.codigo) : '',
+          el('dt', {}, 'Utilizador'), el('dd', {}, u.username),
+          el('dt', {}, 'Password temporária'), el('dd', {}, el('code', {}, u.tempPassword))),
+        el('pre', { class: 'access-text' }, accessText(u)),
+        el('div', { class: 'toolbar' }, copy, emailResult && emailResult.sent ? '' : send, el('button', { class: 'ghost', onclick: () => panel.replaceChildren() }, 'Fechar')),
+        el('p', { class: 'muted' }, 'A password não volta a ser mostrada. Se se perder, use “Nova password”.')));
+      window.scrollTo(0, 0);
     }
 
-    newBtn.addEventListener('click', () => {
+    function openForm(preselect) {
       const person = el('select', { id: 'u-person' }, el('option', { value: '' }, '— Conta avulsa (sem ficha) —'),
         ...people.map((p) => el('option', { value: String(p.id) }, `${p.name}${p.email ? ' · ' + p.email : ''}`)));
       const fullName = el('input', { id: 'u-name', type: 'text', maxlength: '150' });
       const username = el('input', { id: 'u-user', type: 'text', maxlength: '64', autocapitalize: 'none', spellcheck: 'false' });
       const email = el('input', { id: 'u-email', type: 'email', maxlength: '190' });
-      const role = el('select', { id: 'u-role' }, ...roles.map((r) => el('option', { value: r.code }, r.name)));
+      const role = el('select', { id: 'u-role' }, ...roles.map((r) => el('option', { value: r.code }, `${r.name}`)));
       role.value = roles.some((r) => r.code === 'funcionario') ? 'funcionario' : (roles[0] && roles[0].code) || '';
+      const sendEmail = el('input', { type: 'checkbox', id: 'u-send' });
+      sendEmail.checked = smtp;
+      if (!smtp) sendEmail.disabled = true;
+      const roleHelp = el('small', { class: 'hint' });
+      const HELP = {
+        admin: 'Gere toda a empresa: utilizadores, definições, eventos e dados.',
+        moderador: 'Gere eventos, escalas, pessoas e clientes; pode apagar registos.',
+        header: 'Chefe de equipa: cria e gere eventos, escalas e dados base.',
+        funcionario: 'Vê os seus serviços e responde aos pedidos.',
+        freelancer: 'Vê os seus serviços e responde aos pedidos.',
+      };
+      const updHelp = () => { roleHelp.textContent = HELP[role.value] || ''; };
+      role.addEventListener('change', updHelp); updHelp();
       const msg = el('div', { class: 'msg error', hidden: '' });
-      const toUser = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean)
+      const toUser = (str) => str.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().split(/\s+/).filter(Boolean)
         .reduce((a, w, i, arr) => (i === 0 ? w : i === arr.length - 1 ? `${a}.${w}` : a), '').replace(/[^a-z0-9._-]/g, '');
-      person.addEventListener('change', () => {
+      const fillFrom = () => {
         const p = people.find((x) => String(x.id) === person.value);
         if (p) { fullName.value = p.name; email.value = p.email || ''; username.value = toUser(p.name); }
-      });
+      };
+      person.addEventListener('change', fillFrom);
       fullName.addEventListener('input', () => { if (!username.dataset.touched) username.value = toUser(fullName.value); });
       username.addEventListener('input', () => { username.dataset.touched = '1'; });
 
@@ -533,25 +613,31 @@
           el('div', { class: 'field' }, el('label', { for: 'u-name' }, 'Nome completo *'), fullName),
           el('div', { class: 'field' }, el('label', { for: 'u-user' }, 'Utilizador *'), username),
           el('div', { class: 'field' }, el('label', { for: 'u-email' }, 'Email'), email),
-          el('div', { class: 'field' }, el('label', { for: 'u-role' }, 'Perfil *'), role)),
+          el('div', { class: 'field' }, el('label', { for: 'u-role' }, 'Perfil *'), role, roleHelp),
+          el('div', { class: 'field wide' }, el('label', { class: 'switch' }, sendEmail,
+            smtp ? 'Enviar os acessos por email (com o email de boas-vindas da empresa)' : 'Envio por email indisponível (SMTP não configurado) — poderá copiar a mensagem'))),
         msg,
         el('div', { class: 'form-actions' },
-          el('button', { type: 'submit', class: 'btn' }, 'Criar conta'),
+          el('button', { type: 'submit', class: 'btn' }, 'Criar acesso'),
           el('button', { type: 'button', class: 'ghost', onclick: () => panel.replaceChildren() }, 'Cancelar')));
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (sendEmail.checked && !email.value.trim()) { msg.textContent = 'Para enviar por email, indique o email.'; msg.hidden = false; return; }
         const { ok, data } = await api('POST', '/api/users', {
-          personId: person.value || null, fullName: fullName.value, username: username.value, email: email.value, roleCode: role.value,
+          personId: person.value || null, fullName: fullName.value, username: username.value, email: email.value,
+          roleCode: role.value, sendEmail: sendEmail.checked,
         });
         if (!ok) { msg.textContent = data.message || 'Não foi possível criar.'; msg.hidden = false; return; }
-        showSecret('Conta criada ✔', data.username, data.tempPassword);
+        showSecret('Acesso criado ✔', data, data.emailResult);
         const idx = people.findIndex((p) => String(p.id) === person.value);
         if (idx >= 0) people.splice(idx, 1);
         load();
       });
       panel.replaceChildren(form);
-      (people.length ? person : fullName).focus();
-    });
+      if (preselect && people.some((p) => String(p.id) === preselect)) { person.value = preselect; fillFrom(); role.focus(); }
+      else (people.length ? person : fullName).focus();
+    }
+    newBtn.addEventListener('click', () => openForm());
 
     async function load() {
       const { ok, data } = await api('GET', '/api/users');
@@ -578,48 +664,203 @@
           });
           const reset = el('button', { class: 'ghost' }, 'Nova password');
           reset.addEventListener('click', async () => {
-            if (!window.confirm(`Gerar uma nova password temporária para ${u.full_name}?`)) return;
-            const { ok: k, data: d } = await api('POST', `/api/users/${u.id}/reset-password`);
-            if (k) { showSecret('Nova password gerada', d.username, d.tempPassword); window.scrollTo(0, 0); } else toast(d.message || 'Erro');
+            if (!window.confirm(`Gerar uma nova password temporária para ${u.full_name}? A actual deixa de funcionar.`)) return;
+            const viaEmail = smtp && u.email ? window.confirm(`Enviar também por email para ${u.email}?`) : false;
+            const { ok: k, data: d } = await api('POST', `/api/users/${u.id}/reset-password`, { sendEmail: viaEmail });
+            if (k) showSecret('Nova password gerada', { ...d, id: u.id }, d.emailResult); else toast(d.message || 'Erro');
           });
           const extra = locked ? el('button', { class: 'ghost', onclick: async () => { await api('PUT', `/api/users/${u.id}`, { unlock: true }); load(); } }, 'Desbloquear') : '';
           actions = el('td', {}, el('div', { class: 'toolbar' }, roleSel, toggle, reset, extra));
         }
         tbody.append(el('tr', {},
-          el('td', { class: 'first' }, u.full_name, el('div', { class: 'muted' }, u.username)),
+          el('td', { class: 'first' }, u.full_name, el('div', { class: 'muted' }, [u.username, u.email].filter(Boolean).join(' · '))),
           el('td', {}, el('span', { class: 'pill accent' }, u.role_name)),
           el('td', {}, status),
           el('td', {}, fmtDateTime(u.last_login_at)),
+          el('td', {}, u.person_id ? el('a', { href: `#/dados/people/${u.person_id}` }, 'Ver ficha') : el('span', { class: 'muted' }, '—')),
           actions));
       }
       box.replaceChildren(el('div', { class: 'table-card' }, el('div', { class: 'table-scroll' },
         el('table', { class: 'data static' },
-          el('thead', {}, el('tr', {}, ...['Nome', 'Perfil', 'Estado', 'Último acesso', ''].map((h) => el('th', {}, h)))),
+          el('thead', {}, el('tr', {}, ...['Nome', 'Perfil', 'Estado', 'Último acesso', 'Ficha', ''].map((h) => el('th', {}, h)))),
           tbody))));
     }
     load();
+    if (state.query.get('pessoa')) openForm(state.query.get('pessoa'));
+  }
+
+  // ================= DEFINIÇÕES (Admin) =================
+  async function settingsView() {
+    if (state.me.role.level < 80) { setTitle('Sem acesso'); view.append(errorBox('Só o Admin da empresa.')); return; }
+    setTitle('Definições');
+    const { ok, data } = await api('GET', '/api/settings/welcome-email');
+    if (!ok) { view.append(errorBox(data.message)); return; }
+    const t = data.template;
+    const f = {
+      subject: el('input', { type: 'text', maxlength: '200' }),
+      accent: el('input', { type: 'color' }),
+      heading: el('input', { type: 'text', maxlength: '200' }),
+      intro: el('textarea', { rows: '6' }),
+      outro: el('textarea', { rows: '4' }),
+      signature: el('input', { type: 'text', maxlength: '300' }),
+      replyTo: el('input', { type: 'email', maxlength: '190', placeholder: 'ex.: geral@empresa.pt' }),
+    };
+    for (const k of Object.keys(f)) f[k].value = t[k] ?? '';
+    const fld = (l, i, wide, hint) => el('div', { class: 'field' + (wide ? ' wide' : '') }, el('label', {}, l), i, hint ? el('small', { class: 'hint' }, hint) : '');
+    const frame = el('iframe', { class: 'mail-preview', title: 'Pré-visualização do email', sandbox: '' });
+    const refresh = () => { frame.src = `/api/settings/welcome-email/preview?t=${Date.now()}`; };
+    const msg = el('div', { class: 'msg', hidden: '' });
+    const save = el('button', { type: 'submit', class: 'btn' }, 'Guardar e pré-visualizar');
+    const test = el('button', { type: 'button', class: 'ghost' }, `✉ Enviar teste para ${state.me.email || 'o meu email'}`);
+    if (!data.smtpEnabled || !state.me.email) test.disabled = true;
+    const reset = el('button', { type: 'button', class: 'danger-btn' }, 'Repor texto original');
+
+    const form = el('form', { class: 'form', novalidate: '' },
+      el('fieldset', {}, el('legend', {}, 'Email de boas-vindas / acessos'),
+        el('p', { class: 'muted' }, 'Enviado quando dá acesso a alguém ou gera uma nova password. Pode usar: ',
+          ...data.variables.flatMap((v, i) => [i ? ', ' : '', el('code', {}, v)]),
+          '. O endereço, o utilizador e a password aparecem sempre num quadro próprio, com o botão “Entrar na plataforma”.'),
+        data.smtpEnabled ? '' : el('div', { class: 'msg error' }, 'O envio de email ainda não está configurado no servidor (variáveis SMTP). Pode preparar o texto; entretanto use “Copiar mensagem”.'),
+        el('div', { class: 'grid2' },
+          fld('Assunto', f.subject, true), fld('Saudação', f.heading), fld('Cor de destaque', f.accent),
+          fld('Texto principal', f.intro, true), fld('Texto final', f.outro, true),
+          fld('Assinatura', f.signature), fld('Responder para (email)', f.replyTo, false, 'Quando o colaborador responde ao email, a resposta vai para aqui.'))),
+      msg,
+      el('div', { class: 'form-actions' }, save, test, el('span', { class: 'spacer' }), reset),
+      el('fieldset', {}, el('legend', {}, 'Pré-visualização (com dados de exemplo)'), frame));
+    view.append(form);
+    refresh();
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const template = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value]));
+      const r = await api('PUT', '/api/settings/welcome-email', { template });
+      msg.hidden = false;
+      msg.className = 'msg ' + (r.ok ? 'success' : 'error');
+      msg.textContent = r.ok ? 'Guardado.' : r.data.message;
+      if (r.ok) refresh();
+    });
+    test.addEventListener('click', async () => {
+      const r = await api('POST', '/api/settings/welcome-email/test');
+      toast(r.ok ? `Email de teste enviado para ${r.data.to}` : r.data.message);
+    });
+    reset.addEventListener('click', async () => {
+      if (!window.confirm('Repor o texto original do email?')) return;
+      const r = await api('DELETE', '/api/settings/welcome-email');
+      if (r.ok) { for (const k of Object.keys(f)) f[k].value = r.data.template[k] ?? ''; refresh(); toast('Texto original reposto'); }
+    });
   }
 
   // ================= A MINHA CONTA =================
   async function accountView() {
     setTitle('A minha conta');
-    view.append(
-      el('div', { class: 'card' },
-        el('div', { class: 'toolbar' },
-          el('span', { class: 'avatar' }, initials(state.me.fullName)),
-          el('div', {}, el('h2', {}, state.me.fullName), el('div', { class: 'muted' }, `${state.me.username} · ${state.me.role.name}`))),
-        el('div', { class: 'grid2' },
-          el('div', {}, el('div', { class: 'muted' }, 'Empresa'), state.me.company.name),
-          el('div', {}, el('div', { class: 'muted' }, 'Código da empresa'), state.me.company.slug),
-          el('div', {}, el('div', { class: 'muted' }, 'Email'), state.me.email || '—'))),
-      el('div', { class: 'card' },
-        el('h2', {}, 'Segurança'),
-        el('p', { class: 'muted' }, 'Altere a sua password regularmente. Ao alterar, todas as outras sessões abertas são terminadas.'),
-        el('a', { class: 'btn', href: '/alterar-password' }, 'Alterar password')),
-      el('div', { class: 'card' },
-        el('h2', {}, 'Em breve'),
-        el('p', { class: 'muted' }, 'Perfil completo, foto, contactos de emergência, documentos, férias, certificados e calendários externos.')));
+    const [profRes, sesRes] = await Promise.all([api('GET', '/api/me/profile'), api('GET', '/api/me/sessions')]);
+    const prof = profRes.ok ? profRes.data : { linked: false };
+
+    // Cabeçalho com fotografia
+    const avatar = prof.photo ? el('img', { class: 'avatar-lg', src: prof.photo, alt: 'Fotografia' }) : el('span', { class: 'avatar avatar-lg' }, initials(state.me.fullName));
+    const fileIn = el('input', { type: 'file', accept: 'image/jpeg,image/png', hidden: '' });
+    const upBtn = el('button', { class: 'ghost' }, prof.photo ? 'Mudar fotografia' : 'Adicionar fotografia');
+    const rmBtn = prof.photo ? el('button', { class: 'link-btn' }, 'Remover') : '';
+    upBtn.addEventListener('click', () => fileIn.click());
+    if (rmBtn) rmBtn.addEventListener('click', async () => { await api('DELETE', '/api/me/photo'); toast('Fotografia removida'); refreshAvatar(); accountView2(); });
+    fileIn.addEventListener('change', async () => {
+      const file = fileIn.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await shrinkImage(file, 400);
+        const r = await api('POST', '/api/me/photo', { dataUrl });
+        toast(r.ok ? 'Fotografia actualizada' : r.data.message);
+        refreshAvatar(); accountView2();
+      } catch { toast('Não foi possível ler a imagem.'); }
+    });
+    view.append(el('div', { class: 'card profile-head' }, avatar,
+      el('div', { class: 'grow' }, el('h2', {}, state.me.fullName),
+        el('div', { class: 'muted' }, `${state.me.username} · ${state.me.role.name} · ${state.me.company.name}`),
+        prof.linked && prof.skills && prof.skills.length
+          ? el('div', { class: 'chips-ro' }, ...prof.skills.map((k) => el('span', { class: 'pill' }, `${k.skill} ${'★'.repeat(k.rating)}`)))
+          : ''),
+      prof.linked ? el('div', { class: 'toolbar' }, upBtn, rmBtn, fileIn) : ''));
+
+    // Perfil (dados da própria ficha)
+    if (prof.linked) {
+      const form = el('form', { class: 'form', novalidate: '' });
+      const groups = new Map();
+      for (const fd of prof.fields) { const g = fd.group || 'Dados'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(fd); }
+      for (const [g, fields] of groups) {
+        form.append(el('fieldset', {}, el('legend', {}, g), el('div', { class: 'grid2' }, ...fields.map((fd) => inputFor(fd, prof.profile[fd.name], false)))));
+      }
+      const msg = el('div', { class: 'msg', hidden: '' });
+      form.append(msg, el('div', { class: 'form-actions' }, el('button', { type: 'submit', class: 'btn' }, 'Guardar perfil')));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = Object.fromEntries(prof.fields.map((fd) => [fd.name, form.querySelector(`#f_${fd.name}`).value]));
+        const r = await api('PUT', '/api/me/profile', body);
+        msg.hidden = false; msg.className = 'msg ' + (r.ok ? 'success' : 'error');
+        msg.textContent = r.ok ? 'Perfil guardado.' : r.data.message;
+      });
+      view.append(form);
+    } else {
+      view.append(el('div', { class: 'card' }, el('h2', {}, 'Perfil'),
+        el('p', { class: 'muted' }, 'A sua conta não está ligada a uma ficha de pessoa. Peça a um responsável para ligar a sua conta à sua ficha em Dados base › Pessoas.')));
+    }
+
+    // Segurança
+    const sessions = sesRes.ok ? sesRes.data.sessions : [];
+    const others = sessions.filter((x) => !x.current).length;
+    const outBtn = el('button', { class: 'ghost' }, 'Terminar as outras sessões');
+    outBtn.disabled = !others;
+    outBtn.addEventListener('click', async () => {
+      const r = await api('POST', '/api/me/sessions/logout-others');
+      toast(r.ok ? 'Outras sessões terminadas' : r.data.message); accountView2();
+    });
+    const device = (ua) => {
+      if (!ua) return 'Dispositivo desconhecido';
+      const os = /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Outro';
+      const br = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+      return `${br} · ${os}`;
+    };
+    view.append(el('div', { class: 'card' },
+      el('div', { class: 'section-head' }, el('h2', {}, 'Segurança'), el('a', { class: 'btn', href: '/alterar-password' }, 'Alterar password')),
+      el('p', { class: 'muted' }, 'Sessões abertas com a sua conta. Se não reconhecer alguma, termine-a e altere a password.'),
+      el('div', { class: 'people' }, ...sessions.map((x) => el('div', { class: 'person-row' + (x.current ? ' mine' : '') },
+        el('span', { class: 'avatar sm' }, x.current ? '✓' : '•'),
+        el('div', { class: 'grow' }, el('strong', {}, device(x.ua), x.current ? ' (esta sessão)' : ''),
+          el('div', { class: 'muted' }, [x.ip, x.startedAt ? `início ${fmtDateTime(x.startedAt)}` : ''].filter(Boolean).join(' · ')))))),
+      el('div', { class: 'toolbar add-row' }, outBtn)));
   }
+  const accountView2 = () => { if (location.hash.startsWith('#/conta')) { view.replaceChildren(); accountView(); } };
+
+  // Reduz a imagem no browser (máx. N px, JPEG) antes de enviar
+  function shrinkImage(file, max) {
+    return new Promise((resolve, reject) => {
+      if (file.size > 15 * 1024 * 1024) return reject(new Error('grande'));
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('read'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.85));
+        };
+        img.onerror = () => reject(new Error('img'));
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Fotografia na barra lateral
+  async function refreshAvatar() {
+    const r = await api('GET', '/api/me/profile');
+    const a = $('avatar');
+    if (r.ok && r.data.photo) a.replaceChildren(el('img', { src: r.data.photo, alt: '' }));
+    else a.textContent = initials(state.me.fullName);
+  }
+  refreshAvatar();
 
   route();
 })();

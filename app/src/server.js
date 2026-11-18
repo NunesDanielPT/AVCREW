@@ -17,6 +17,9 @@ const dataRoutes = require('./routes/data');
 const userRoutes = require('./routes/users');
 const notificationRoutes = require('./routes/notifications');
 const eventRoutes = require('./routes/events');
+const settingsRoutes = require('./routes/settings');
+const meRoutes = require('./routes/me');
+const calendarRoutes = require('./routes/calendar');
 const { startScheduler } = require('./notifications');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -52,6 +55,8 @@ app.use((req, res, next) => {
 
 app.get('/health', (req, res) => res.json({ ok: true }));
 
+// A fotografia de perfil precisa de um limite maior; o resto da API fica nos 50 KB
+app.use('/api/me/photo', express.json({ limit: '500kb' }));
 app.use(express.json({ limit: '50kb' }));
 
 const store = new MySQLStore({
@@ -106,6 +111,9 @@ app.get('/api/me', requireTenantAuth, (req, res) => {
 });
 app.use('/api/users', userRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api', meRoutes);
+app.use('/api', calendarRoutes);
 app.use('/api', eventRoutes);
 app.use('/api', dataRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
