@@ -842,3 +842,6 @@ button.bars-col { cursor: pointer; } button.bars-col:hover { color: var(--accent
 }
 .bars-label { position: sticky; left: 0; z-index: 3; background: var(--surface); }
 .bars-group { position: sticky; left: 0; }
+/* relógio do ponto ao segundo (estilo "estacionamento") */
+.clock-live { display: block; font-variant-numeric: tabular-nums; font-size: 44px; font-weight: 800; letter-spacing: 1px; text-align: center; margin: 6px 0 4px; color: var(--ok); }
+body.m .clock-live { font-size: 52px; }

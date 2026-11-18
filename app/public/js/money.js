@@ -193,25 +193,33 @@ window.AV_EXT.push((ctx) => {
         msg, el('div', { class: 'clock-actions' }, ok, el('button', { class: 'ghost', onclick: () => panel.replaceChildren() }, 'Cancelar')));
     }
 
-    // Notificação fixa no telemóvel com o tempo a contar (a app actualiza-a enquanto está aberta;
-    // com a app fechada o servidor actualiza-a de 10 em 10 minutos)
+    // Notificação do ponto: mostrada UMA vez por trabalho, silenciosa, com a hora de início como "hora" da notificação
+    // (o Android mostra "há X min/h" e vai actualizando sozinho). O relógio ao segundo fica aqui, no ecrã.
     let ticker = null;
     const P = window.AV_PWA_PUSH;
-    const clockText = () => {
-      const o = data && data.open; if (!o) return null;
-      const mins = (Date.now() - startMs) / 60000;
-      return [`${ACT_ICON[o.activity] || '⏱'} ${o.activity_label} · ${hm(mins)}`, [`Desde ${fmtT(o.start_at)}`, o.event_code, o.vehicle].filter(Boolean).join(' · ')];
-    };
     let startMs = 0;
-    const pushLocal = () => { const t = clockText(); if (t && P) P.showClock(t[0], t[1]); };
+    const shownKey = 'av_clock_notified';
+    const notifyOnce = () => {
+      const o = data && data.open; if (!o || !P) return;
+      let last = null; try { last = localStorage.getItem(shownKey); } catch { /* sem armazenamento */ }
+      if (last === String(o.id)) return;
+      try { localStorage.setItem(shownKey, String(o.id)); } catch { /* ignorar */ }
+      P.showClock(`${ACT_ICON[o.activity] || '⏱'} ${o.activity_label} — desde ${fmtT(o.start_at)}`,
+        [o.event_code, o.vehicle, 'Toque para ver o tempo ou terminar'].filter(Boolean).join(' · '), startMs);
+    };
+    const live = el('span', { class: 'clock-live' });
+    const tick = () => {
+      const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+      live.textContent = `${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor(sec / 60) % 60).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    };
     function startTicker() {
       clearInterval(ticker);
-      if (!data.open) { if (P) P.clearClock(); return; }
+      if (!data.open) { try { localStorage.removeItem(shownKey); } catch { /* ignorar */ } if (P) P.clearClock(); return; }
       startMs = Date.now() - (new Date(data.now) - new Date(data.open.start_at));
-      pushLocal();
-      ticker = setInterval(() => { if (!card.isConnected) { clearInterval(ticker); return; } pushLocal(); }, 60000);
+      tick();
+      ticker = setInterval(() => { if (!card.isConnected) { clearInterval(ticker); return; } tick(); }, 1000);
+      notifyOnce();
     }
-    document.addEventListener('visibilitychange', () => { if (document.hidden && card.isConnected) pushLocal(); });
 
     async function draw() {
       const r = await api('GET', '/api/time/clock');
@@ -221,12 +229,12 @@ window.AV_EXT.push((ctx) => {
       if (!data.linked) { card.replaceChildren(el('p', { class: 'muted' }, 'A sua conta não está ligada a uma ficha de pessoa — peça a um responsável.')); return; }
       if (data.open) {
         const o = data.open;
-        const since = (new Date(data.now) - new Date(o.start_at)) / 60000;
         card.replaceChildren(
           el('div', { class: 'clock-state on' }, el('span', { class: 'dot' }),
             el('div', {}, el('strong', {}, `${ACT_ICON[o.activity] || '⏱'} ${o.activity_label}`), el('div', { class: 'muted' },
-              `desde ${fmtT(o.start_at)}${o.start_at.slice(0, 10) !== data.now.slice(0, 10) ? ' de ontem' : ''} · ${hm(since)}`,
+              `desde ${fmtT(o.start_at)}${o.start_at.slice(0, 10) !== data.now.slice(0, 10) ? ' de ontem' : ''}`,
               o.event_code ? ` · ${o.event_code}` : '', o.vehicle ? ` · ${o.vehicle}` : ''))),
+          live,
           el('div', { class: 'clock-actions' }, el('button', { class: 'btn big danger', onclick: stopPanel }, '■ Terminar'), el('button', { class: 'ghost', onclick: () => startPanel(true) }, '⇄ Mudar')),
           panel);
       } else {

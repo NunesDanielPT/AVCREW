@@ -28,13 +28,11 @@ function payload(o) {
   };
 }
 
-// Envia o estado actual do ponto a todos os dispositivos da pessoa (início, fim, mudança)
-async function clockPush(ctx, userId) {
-  const o = await openEntry(ctx.tpool, userId);
-  return W.sendToUsers(ctx.tpool, [userId], payload(o), { topic: `clock-${userId}`, ttl: o ? 3600 : 600, urgency: 'normal', force: true });
-}
+// O ponto já não envia avisos no início/fim nem actualizações periódicas: a notificação do ponto é criada
+// uma única vez no próprio telemóvel (silenciosa). O servidor só avisa se o ponto ficar aberto mais de 12 h.
+async function clockPush() { return 0; }
 
-// De 10 em 10 minutos actualiza o tempo nas notificações; aviso se o ponto ficar aberto mais de 12 h
+// De 10 em 10 minutos verifica se algum ponto está aberto há mais de 12 h (aviso único)
 async function tick() {
   const T = require('./tenants');
   const [tenants] = await pool.query("SELECT * FROM tenants WHERE status = 'active'");
@@ -52,7 +50,6 @@ async function tick() {
         if (p.elapsedMin >= 12 * 60 && p.elapsedMin < 12 * 60 + 10) {
           await W.sendToUsers(tp, [r.user_id], { title: 'Esqueceu-se de terminar o trabalho?', body: `Está a contar há ${hm(p.elapsedMin)}. Abra a app e carregue em "Terminar" (pode corrigir a hora).`, link: '#/hoje', tag: 'avcrew-clock-alert' }, { urgency: 'high' });
         }
-        await W.sendToUsers(tp, [r.user_id], p, { topic: `clock-${r.user_id}`, ttl: 900, urgency: 'low', force: true });
       }
     } catch (err) {
       if (err.code !== 'ER_NO_SUCH_TABLE') console.error(`[avcrew] Push do ponto (empresa #${t.id}):`, err.code || err.message);

@@ -62,11 +62,11 @@
       } catch { /* ignorar */ }
     },
     // Notificação local do ponto (actualizada pela própria app enquanto está aberta)
-    async showClock(title, body) {
+    async showClock(title, body, startedMs) {
       try {
         if (pushBlocker() || Notification.permission !== 'granted') return;
         const reg = await registration();
-        await reg.showNotification(title, { body, tag: 'avcrew-clock', renotify: false, silent: true, requireInteraction: true,
+        await reg.showNotification(title, { body, tag: 'avcrew-clock', renotify: false, silent: true, requireInteraction: true, timestamp: startedMs || Date.now(),
           icon: '/static/img/icon-192.png', badge: '/static/img/badge-96.png', data: { link: '#/hoje' }, actions: [{ action: 'open', title: 'Abrir / terminar' }] });
       } catch { /* ignorar */ }
     },

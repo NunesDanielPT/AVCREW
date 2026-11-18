@@ -91,7 +91,7 @@ window.AV_HELP = (() => {
       'Android (Chrome): menu ⋮ › "Instalar aplicação", ou o botão "📱 Instalar app" no menu da AVCREW.',
       'iPhone (Safari): botão Partilhar (□↑) › "Adicionar ao ecrã principal". Depois abra sempre pelo ícone.',
       'No ecrã "Hoje" toque em "🔔 Activar notificações" e aceite. Em "A minha conta" pode enviar uma notificação de teste.',
-      'Recebe avisos de novos serviços, respostas, aprovações e, enquanto está a trabalhar, uma notificação fixa com o tempo a contar.',
+      'Recebe avisos de novos serviços, respostas e aprovações. Ao iniciar o trabalho aparece uma só notificação silenciosa ("desde 09:00"); o relógio ao segundo está no ecrã Hoje.',
       'Ao "Sair" da conta, aquele telemóvel deixa de receber os seus avisos (útil em telemóveis partilhados).',
       'Nota: precisa que a plataforma abra com https:// (domínio com certificado).',
     ] },
