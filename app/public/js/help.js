@@ -28,7 +28,8 @@ window.AV_HELP = (() => {
       ['A minha conta: foto, dados, password (com código por email), sessões', [Y, Y, Y, Y, Y]],
     ] },
     { area: 'Calendário e eventos', items: [
-      ['Calendário', [Y, Y, Y, O, O], 'Funcionário/Freelancer vêem só os seus serviços, ausências e aniversários.'],
+      ['Calendário (anual, mensal, semanal, barras dia/semana/mês)', [Y, Y, Y, O, O], 'Funcionário/Freelancer vêem só os seus serviços, ausências e aniversários, e a sua própria linha nas barras.'],
+      ['Barras de toda a equipa e das viaturas', [Y, Y, Y, N, N]],
       ['Planeamento (pessoas × dias)', [Y, Y, Y, N, N]],
       ['Ver eventos', [Y, Y, Y, O, O], 'Funcionário/Freelancer: só onde estão escalados, sem notas internas nem contactos do cliente.'],
       ['Criar e editar eventos e serviços', [Y, Y, Y, N, N]],
@@ -101,6 +102,14 @@ window.AV_HELP = (() => {
       'Para trocar de actividade (ex.: acabou a viagem e começa o evento) use "⇄ Mudar" — fecha uma e abre a outra à mesma hora.',
       'No fim toque em "■ Terminar": confirme a hora de saída e as pausas. Se estava a conduzir, indique os km do conta-quilómetros.',
       'As horas ficam "Por aprovar" até um responsável aprovar. Pode ver tudo em "Livro de ponto & horas".',
+    ] },
+    { id: 'calendario', icon: '📅', title: 'Usar o calendário', minLevel: 0, steps: [
+      'No painel "Vistas e filtros" escolha: Vista anual, mensal, semanal ou em barras (Dia, Semana, Mês). Os responsáveis têm também o Planeamento.',
+      'Os números a vermelho à esquerda são as semanas do ano; clique num para abrir essa semana. Clique num dia para ver as barras desse dia.',
+      'Use as listas em cima para saltar para um dia, semana, mês ou ano, ou as setas ‹ Hoje ›.',
+      'Vista em barras: uma linha por pessoa (e viatura), com o total de serviços e horas. Verde = marcado, laranja = solicitado, vermelho = recusado, tracejado = ausência.',
+      'Responsáveis: em "Recursos" escolha funcionários, freelancers, prestadores e viaturas; "Agrupar por departamento" organiza as linhas.',
+      'Os filtros (estado dos serviços, férias, aniversários) ficam guardados neste dispositivo. "Repor filtros" volta ao normal. No telemóvel, toque em "› Vistas e filtros".',
     ] },
     { id: 'servicos', icon: '🗓', title: 'Responder a pedidos de serviço', minLevel: 0, steps: [
       'Quando é escalado recebe uma notificação. Abra "Os meus serviços".',
