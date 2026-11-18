@@ -144,76 +144,189 @@
   }
   window.addEventListener('hashchange', route);
 
-  // ================= PAINEL =================
-  const listCard = (title, items, empty, more) => el('div', { class: 'card' }, el('h2', {}, title),
-    items.length ? el('div', { class: 'alert-list' }, ...items) : el('p', { class: 'muted' }, empty), more || '');
+  // ================= PAINEL (widgets personalizáveis) =================
+  const listBody = (items, empty) => (items.length ? el('div', { class: 'alert-list' }, ...items) : el('p', { class: 'muted' }, empty));
   const linkItem = (href, strong, small, cls = '') => el('a', { href, class: cls }, el('strong', {}, strong), el('small', {}, small || ''));
   const shortDate = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}${s.length > 10 ? ' ' + s.slice(11, 16) : ''}` : '');
+  const TIPS = [
+    ['Capacidades com estrelas', 'Na ficha de cada pessoa registe o que ela sabe fazer (ex.: "Editor de imagem ★★★★"). Ao escalar, filtre por capacidade e nível.'],
+    ['Pedir confirmação ou marcar', 'Ao escalar pode "pedir confirmação" (a pessoa aceita ou recusa em Os meus serviços) ou "marcar directamente".'],
+    ['Planeamento', 'No Calendário › Planeamento vê quem está ocupado em cada dia — ideal para montar equipas sem sobreposições.'],
+    ['Alertas de viaturas', 'Preencha as validades do seguro e da inspeção: a Moderação e o Admin são avisados um mês antes.'],
+    ['Acessos por email', 'Ao dar acesso a alguém pode copiar a mensagem pronta ou enviá-la por email com o texto da empresa.'],
+    ['Telemóvel', 'A plataforma funciona no telemóvel: os técnicos podem aceitar serviços e ver a morada do local no terreno.'],
+    ['Modo claro/escuro', 'Use o botão "◐ Tema" no menu para alternar entre claro e escuro.'],
+  ];
+  const isMgr = () => state.me.role.level >= 50;
+
+  // Catálogo de widgets: id → { título, descrição, ícone, quem pode, desenhar }
+  const WIDGETS = {
+    welcome: { title: 'Boas-vindas', icon: '👋', desc: 'Saudação com o nome, a empresa e o perfil.', render: async (body) => {
+      const hour = new Date().getHours();
+      const greet = hour < 13 ? 'Bom dia' : hour < 20 ? 'Boa tarde' : 'Boa noite';
+      body.append(el('h2', { class: 'greet' }, `${greet}, ${state.me.fullName.split(' ')[0]}`),
+        el('p', { class: 'muted' }, `${state.me.company.name} · ${state.me.role.name} · ${new Date().toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}`));
+    } },
+    shortcuts: { title: 'Atalhos', icon: '⚡', desc: 'Botões rápidos para criar eventos, pessoas, clientes e viaturas.', manager: true, render: async (body) => {
+      const links = [['#/eventos/novo', '+ Evento'], ['#/dados/people/novo', '+ Pessoa'], ['#/dados/clients/novo', '+ Cliente'], ['#/dados/locations/novo', '+ Local'], ['#/dados/vehicles/novo', '+ Viatura'], ['#/calendario', 'Calendário'], ['#/meus-servicos', 'Os meus serviços']];
+      body.append(el('div', { class: 'shortcut-grid' }, ...links.map(([h, t]) => el('a', { class: 'ghost', href: h }, t))));
+    } },
+    counters: { title: 'Dados base', icon: '🗂', desc: 'Quantas pessoas, clientes, locais e viaturas activos existem.', manager: true, render: async (body) => {
+      const tiles = el('div', { class: 'tiles mini' });
+      body.append(tiles);
+      for (const [key, r] of Object.entries(state.meta.resources)) {
+        const n = el('span', { class: 'n' }, '…');
+        tiles.append(el('a', { class: 'tile', href: `#/dados/${key}` }, n, el('span', { class: 'l' }, r.label)));
+        api('GET', `/api/r/${key}?f_is_active=1`).then(({ ok, data }) => { n.textContent = ok ? data.total : '—'; });
+      }
+    } },
+    my_services: { title: 'Os meus próximos serviços', icon: '🗓', desc: 'Os seus próximos serviços e os pedidos à espera da sua resposta.', render: async (body) => {
+      const { ok, data } = await api('GET', `/api/my/services?today=${localToday()}`);
+      if (!ok || !data.linked) { body.append(el('p', { class: 'muted' }, 'A sua conta não está ligada a uma ficha de pessoa.')); return; }
+      const pending = data.items.filter((i) => i.status === 'solicitado').length;
+      body.append(
+        pending ? el('p', {}, el('a', { href: '#/meus-servicos', class: 'pill warn' }, `${pending} pedido${pending > 1 ? 's' : ''} por responder`)) : '',
+        listBody(data.items.filter((i) => i.status !== 'rejeitado').slice(0, 6).map((i) => linkItem(i.status === 'solicitado' ? '#/meus-servicos' : `#/eventos/${i.event_id}`,
+          `${shortDate(i.start_at)} · ${i.event_title}`, `${i.service_title || i.kind}${i.department ? ' · ' + i.department : ''}${i.status === 'solicitado' ? ' · por confirmar' : ''}`,
+          i.status === 'solicitado' ? 'warn' : 'ok')), 'Sem serviços marcados.'),
+        el('p', {}, el('a', { href: '#/meus-servicos', class: 'link-btn' }, 'Ver todos ›')));
+    } },
+    upcoming_events: { title: 'Próximos eventos (14 dias)', icon: '🎤', desc: 'Eventos das próximas duas semanas, com o estado da equipa.', manager: true, render: async (body) => {
+      const { ok, data } = await api('GET', `/api/events?scope=upcoming&today=${localToday()}`);
+      const limit = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
+      const rows = ok ? data.rows.filter((e) => e.start_at.slice(0, 10) <= limit && e.status !== 'cancelado').slice(0, 8) : [];
+      body.append(listBody(rows.map((e) => linkItem(`#/eventos/${e.id}`, `${shortDate(e.start_at)} · ${e.title}`,
+        `${e.code}${e.location ? ' · ' + e.location : ''}${e.needed ? ` · ${e.confirmed}/${e.needed} marcados` : ''}`,
+        e.needed && e.confirmed < e.needed ? 'warn' : 'ok')), 'Sem eventos nas próximas duas semanas.'));
+    } },
+    pending: { title: 'À espera de resposta', icon: '⏳', desc: 'Pedidos de serviço enviados que ainda não tiveram resposta.', manager: true, data: 'dash', render: async (body, d) => {
+      body.append(listBody(d.pending.map((a) => linkItem(`#/eventos/${a.event_id}`, a.name,
+        `${a.code} · ${a.event_title} · ${shortDate(a.start_at)}${a.days_waiting ? ` · há ${a.days_waiting} dia(s)` : ''}`, 'warn')), 'Todos os pedidos foram respondidos. 👍'),
+      d.pendingTotal > d.pending.length ? el('p', { class: 'muted' }, `e mais ${d.pendingTotal - d.pending.length}…`) : '');
+    } },
+    understaffed: { title: 'Equipa em falta', icon: '⚠', desc: 'Eventos das próximas 3 semanas com menos pessoas marcadas do que as necessárias.', manager: true, data: 'dash', render: async (body, d) => {
+      body.append(listBody(d.understaffed.map((e) => linkItem(`#/eventos/${e.id}`, `${e.code} · ${e.title}`, `${shortDate(e.start_at)} · ${e.confirmed} de ${e.needed} marcados`, 'err')),
+        'Todos os eventos têm a equipa completa.'));
+    } },
+    declined: { title: 'Recusas recentes', icon: '✋', desc: 'Quem recusou serviços nos últimos 7 dias (e o motivo).', manager: true, data: 'dash', render: async (body, d) => {
+      body.append(listBody(d.declined.map((a) => linkItem(`#/eventos/${a.event_id}`, `${a.name} recusou`, `${a.code} · ${a.event_title}${a.response_note ? ` — “${a.response_note}”` : ''}`, 'err')),
+        'Sem recusas nos últimos 7 dias.'));
+    } },
+    birthdays: { title: 'Aniversários', icon: '🎂', desc: 'Aniversários dos próximos 30 dias.', data: 'dash', render: async (body, d) => {
+      body.append(listBody(d.birthdays.map((b) => el(isMgr() ? 'a' : 'div', isMgr() ? { href: `#/dados/people/${b.personId}`, class: 'bday' } : { class: 'bday' },
+        el('strong', {}, `🎂 ${b.name}`), el('small', {}, `${b.date === localToday() ? 'Hoje!' : shortDate(b.date)}${b.age ? ` · faz ${b.age} anos` : ''}`))),
+      'Nenhum aniversário nos próximos 30 dias.'));
+    } },
+    alerts: { title: 'Alertas', icon: '🔔', desc: 'Notificações por ler: validades de viaturas, pedidos, respostas.', render: async (body) => {
+      const { ok, data } = await api('GET', '/api/notifications');
+      const unread = ok ? data.items.filter((n) => !n.read_at).slice(0, 6) : [];
+      body.append(listBody(unread.map((n) => linkItem(n.link || '#/painel', n.title, n.body)), 'Sem alertas pendentes. 👍'));
+    } },
+    tips: { title: 'Já sabia?', icon: '💡', desc: 'Dicas para tirar partido da plataforma.', render: async (body) => {
+      let i = Math.floor(Math.random() * TIPS.length);
+      const h = el('strong', {}); const p = el('p', { class: 'muted' });
+      const show = () => { h.textContent = TIPS[i][0]; p.textContent = TIPS[i][1]; };
+      const next = el('button', { class: 'link-btn' }, 'Próxima dica ›');
+      next.addEventListener('click', () => { i = (i + 1) % TIPS.length; show(); });
+      show();
+      body.append(h, p, next);
+    } },
+  };
+  const available = () => Object.entries(WIDGETS).filter(([, w]) => !w.manager || isMgr()).map(([id]) => id);
+  const defaultLayout = () => ({
+    widgets: (isMgr()
+      ? ['welcome', 'shortcuts', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'declined', 'birthdays', 'alerts', 'tips']
+      : ['welcome', 'my_services', 'alerts', 'birthdays', 'tips']).filter((w) => available().includes(w)),
+    wide: isMgr() ? ['welcome'] : ['welcome'],
+  });
 
   async function dashboard() {
-    setTitle('Painel', [el('a', { class: 'ghost', href: '#/calendario' }, 'Calendário')]);
-    const hour = new Date().getHours();
-    const greet = hour < 13 ? 'Bom dia' : hour < 20 ? 'Boa tarde' : 'Boa noite';
-    view.append(el('div', { class: 'hello' },
-      el('h2', {}, `${greet}, ${state.me.fullName.split(' ')[0]}`),
-      el('p', { class: 'muted' }, `${state.me.company.name} · ${state.me.role.name}`)));
+    const pref = await api('GET', '/api/me/prefs/dashboard');
+    let layout = pref.ok && pref.data.value ? pref.data.value : defaultLayout();
+    layout.widgets = layout.widgets.filter((w) => available().includes(w));
+    layout.wide = layout.wide || [];
+    let editing = false;
 
-    const tiles = el('div', { class: 'tiles' });
-    view.append(tiles);
-    for (const [key, r] of Object.entries(state.meta.resources)) {
-      const tile = el('a', { class: 'tile', href: `#/dados/${key}` },
-        r.canEdit ? el('span', { class: 'add' }, '+ Novo') : '',
-        el('span', { class: 'n' }, '…'), el('span', { class: 'l' }, r.label));
-      tiles.append(tile);
-      tile.querySelector('.add')?.addEventListener('click', (e) => { e.preventDefault(); location.hash = `#/dados/${key}/novo`; });
-      api('GET', `/api/r/${key}?f_is_active=1`).then(({ ok, data }) => { tile.querySelector('.n').textContent = ok ? data.total : '—'; });
+    const editBtn = el('button', { class: 'ghost' }, '✎ Editar painel');
+    const addBtn = el('button', { class: 'btn' }, '+ Adicionar widget');
+    setTitle('Painel', [addBtn, editBtn]);
+    const grid = el('div', { class: 'dash-grid' });
+    const picker = el('div');
+    view.append(picker, grid);
+
+    async function save() {
+      const r = await api('PUT', '/api/me/prefs/dashboard', { value: layout });
+      if (!r.ok) toast(r.data.message || 'Não foi possível guardar o painel.');
     }
 
-    const grid = el('div', { class: 'dash-grid' });
-    view.append(grid);
-    const slot = (title) => { const c = el('div', { class: 'card' }, el('h2', {}, title), el('p', { class: 'muted' }, 'A carregar…')); grid.append(c); return c; };
-    const sMine = slot('Os meus próximos serviços');
-    const isManager = state.me.role.level >= 50;
-    const sPending = isManager ? slot('À espera de resposta') : null;
-    const sUnder = isManager ? slot('Equipa em falta (próximas 3 semanas)') : null;
-    const sDeclined = isManager ? slot('Recusas recentes') : null;
-    const sBday = slot('Aniversários (próximos 30 dias)');
-    const sAlerts = slot('Alertas');
+    async function draw() {
+      grid.classList.toggle('editing', editing);
+      editBtn.textContent = editing ? '✔ Concluir' : '✎ Editar painel';
+      grid.replaceChildren();
+      if (!layout.widgets.length) {
+        grid.append(el('div', { class: 'card empty-state wide' }, el('h2', {}, 'O painel está vazio'),
+          el('p', {}, 'Adicione os widgets que quer ver.'), el('button', { class: 'btn', onclick: openPicker }, '+ Adicionar widget')));
+        return;
+      }
+      const needDash = layout.widgets.some((id) => WIDGETS[id].data === 'dash');
+      const dashP = needDash ? api('GET', `/api/dashboard?today=${localToday()}`) : null;
+      layout.widgets.forEach((id, idx) => {
+        const w = WIDGETS[id];
+        const body = el('div', { class: 'w-body' }, el('p', { class: 'muted' }, 'A carregar…'));
+        const card = el('section', { class: 'card widget' + (layout.wide.includes(id) ? ' wide' : '') + (id === 'welcome' ? ' w-welcome' : '') });
+        const head = el('div', { class: 'w-head' }, id === 'welcome' ? el('span') : el('h2', {}, `${w.icon} ${w.title}`));
+        if (editing) {
+          const tools = el('div', { class: 'w-tools' });
+          const btn = (txt, title, fn, disabled) => { const b = el('button', { class: 'icon-btn tool', title, 'aria-label': title }, txt); b.disabled = !!disabled; b.addEventListener('click', fn); return b; };
+          tools.append(
+            btn('↑', 'Subir', async () => { [layout.widgets[idx - 1], layout.widgets[idx]] = [layout.widgets[idx], layout.widgets[idx - 1]]; await save(); draw(); }, idx === 0),
+            btn('↓', 'Descer', async () => { [layout.widgets[idx + 1], layout.widgets[idx]] = [layout.widgets[idx], layout.widgets[idx + 1]]; await save(); draw(); }, idx === layout.widgets.length - 1),
+            btn('⇔', layout.wide.includes(id) ? 'Estreitar' : 'Alargar', async () => {
+              layout.wide = layout.wide.includes(id) ? layout.wide.filter((x) => x !== id) : [...layout.wide, id]; await save(); draw();
+            }),
+            btn('✕', 'Retirar do painel', async () => { layout.widgets = layout.widgets.filter((x) => x !== id); layout.wide = layout.wide.filter((x) => x !== id); await save(); draw(); }));
+          head.append(tools);
+        }
+        card.append(head, body);
+        grid.append(card);
+        (async () => {
+          try {
+            const d = w.data === 'dash' ? (await dashP).data : null;
+            body.replaceChildren();
+            await w.render(body, d);
+          } catch { body.replaceChildren(el('p', { class: 'muted' }, 'Não foi possível carregar.')); }
+        })();
+      });
+    }
 
-    api('GET', `/api/my/services?today=${localToday()}`).then(({ ok, data }) => {
-      if (!ok || !data.linked) { sMine.remove(); return; }
-      const pending = data.items.filter((i) => i.status === 'solicitado').length;
-      const next = data.items.filter((i) => i.status !== 'rejeitado').slice(0, 5);
-      sMine.replaceWith(listCard('Os meus próximos serviços',
-        next.map((i) => linkItem(i.status === 'solicitado' ? '#/meus-servicos' : `#/eventos/${i.event_id}`, `${shortDate(i.start_at)} · ${i.event_title}`,
-          `${i.service_title || i.kind}${i.department ? ' · ' + i.department : ''}${i.status === 'solicitado' ? ' · por confirmar' : ''}`, i.status === 'solicitado' ? 'warn' : 'ok')),
-        'Sem serviços marcados.',
-        el('p', {}, pending ? el('a', { href: '#/meus-servicos', class: 'pill warn' }, `${pending} pedido${pending > 1 ? 's' : ''} por responder`) : '', ' ',
-          el('a', { href: '#/meus-servicos', class: 'link-btn' }, 'Ver todos ›'))));
-    });
+    function openPicker() {
+      const missing = available().filter((id) => !layout.widgets.includes(id));
+      const close = el('button', { class: 'ghost' }, 'Fechar');
+      close.addEventListener('click', () => picker.replaceChildren());
+      const reset = el('button', { class: 'link-btn' }, 'Repor o painel original');
+      reset.addEventListener('click', async () => {
+        if (!window.confirm('Repor os widgets e a ordem originais?')) return;
+        await api('PUT', '/api/me/prefs/dashboard', { value: null });
+        layout = defaultLayout(); picker.replaceChildren(); draw();
+      });
+      picker.replaceChildren(el('div', { class: 'card widget-picker' },
+        el('div', { class: 'section-head' }, el('h2', {}, 'Adicionar widget'), close),
+        missing.length
+          ? el('div', { class: 'wp-list' }, ...missing.map((id) => {
+            const w = WIDGETS[id];
+            const add = el('button', { class: 'btn' }, 'Adicionar');
+            add.addEventListener('click', async () => { layout.widgets.push(id); await save(); openPicker(); draw(); toast(`“${w.title}” adicionado`); });
+            return el('div', { class: 'wp-item' }, el('span', { class: 'wp-icon' }, w.icon),
+              el('div', { class: 'grow' }, el('strong', {}, w.title), el('p', { class: 'muted' }, w.desc)), add);
+          }))
+          : el('p', { class: 'muted' }, 'Já tem todos os widgets disponíveis no painel.'),
+        el('div', { class: 'toolbar add-row' }, reset)));
+      picker.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
 
-    api('GET', `/api/dashboard?today=${localToday()}`).then(({ ok, data }) => {
-      if (!ok) return;
-      sBday.replaceWith(listCard('Aniversários (próximos 30 dias)',
-        data.birthdays.map((b) => el('a', { href: `#/dados/people/${b.personId}`, class: 'bday' }, el('strong', {}, `🎂 ${b.name}`),
-          el('small', {}, `${b.date === localToday() ? 'Hoje!' : shortDate(b.date)}${b.age ? ` · faz ${b.age} anos` : ''}`))),
-        'Nenhum aniversário nos próximos 30 dias.'));
-      if (!isManager) return;
-      sPending.replaceWith(listCard(`À espera de resposta${data.pendingTotal ? ` (${data.pendingTotal})` : ''}`,
-        data.pending.map((a) => linkItem(`#/eventos/${a.event_id}`, `${a.name}`, `${a.code} · ${a.event_title} · ${shortDate(a.start_at)}${a.days_waiting ? ` · há ${a.days_waiting} dia(s)` : ''}`, 'warn')),
-        'Todos os pedidos foram respondidos. 👍'));
-      sUnder.replaceWith(listCard('Equipa em falta (próximas 3 semanas)',
-        data.understaffed.map((e) => linkItem(`#/eventos/${e.id}`, `${e.code} · ${e.title}`, `${shortDate(e.start_at)} · ${e.confirmed} de ${e.needed} marcados`, 'err')),
-        'Todos os eventos têm a equipa completa.'));
-      sDeclined.replaceWith(listCard('Recusas recentes',
-        data.declined.map((a) => linkItem(`#/eventos/${a.event_id}`, `${a.name} recusou`, `${a.code} · ${a.event_title}${a.response_note ? ` — “${a.response_note}”` : ''}`, 'err')),
-        'Sem recusas nos últimos 7 dias.'));
-    });
-
-    api('GET', '/api/notifications').then(({ ok, data }) => {
-      const unread = ok ? data.items.filter((n) => !n.read_at).slice(0, 6) : [];
-      sAlerts.replaceWith(listCard('Alertas', unread.map((n) => linkItem(n.link || '#/painel', n.title, n.body)), 'Sem alertas pendentes. 👍'));
-    });
+    editBtn.addEventListener('click', () => { editing = !editing; draw(); });
+    addBtn.addEventListener('click', openPicker);
+    draw();
   }
 
   // ================= LISTA GENÉRICA =================

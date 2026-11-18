@@ -82,6 +82,40 @@ router.get('/photos/:id', ah(async (req, res) => {
   res.type(p.mime).send(p.data);
 }));
 
+// ---------- Preferências (ex.: widgets do painel) ----------
+const WIDGET_IDS = ['welcome', 'shortcuts', 'counters', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'declined', 'birthdays', 'alerts', 'tips'];
+const PREFS = {
+  dashboard: (v) => {
+    if (!v || !Array.isArray(v.widgets)) return null;
+    const widgets = [...new Set(v.widgets.filter((w) => typeof w === 'string' && WIDGET_IDS.includes(w)))].slice(0, 20);
+    const wide = Array.isArray(v.wide) ? [...new Set(v.wide.filter((w) => widgets.includes(w)))] : [];
+    return { widgets, wide };
+  },
+};
+
+router.get('/me/prefs/:key', ah(async (req, res) => {
+  if (!PREFS[req.params.key]) return res.status(404).json({ error: 'NOT_FOUND' });
+  const [[row]] = await req.tpool.execute('SELECT v FROM user_prefs WHERE user_id = ? AND k = ?', [req.user.id, req.params.key]);
+  let value = null;
+  try { value = row && row.v ? JSON.parse(row.v) : null; } catch { value = null; }
+  res.json({ value });
+}));
+
+router.put('/me/prefs/:key', ah(async (req, res) => {
+  const clean = PREFS[req.params.key];
+  if (!clean) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (req.body && req.body.value === null) {
+    await req.tpool.execute('DELETE FROM user_prefs WHERE user_id = ? AND k = ?', [req.user.id, req.params.key]);
+    return res.json({ ok: true, value: null });
+  }
+  const value = clean(req.body && req.body.value);
+  if (!value) return res.status(400).json({ error: 'VALIDATION', message: 'Valor inválido.' });
+  await req.tpool.execute(
+    'INSERT INTO user_prefs (user_id, k, v) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)',
+    [req.user.id, req.params.key, JSON.stringify(value)]);
+  res.json({ ok: true, value });
+}));
+
 // ---------- Sessões activas ----------
 const sidHash = (sid) => crypto.createHash('sha256').update(sid).digest('hex').slice(0, 16);
 
