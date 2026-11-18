@@ -8,6 +8,7 @@ const { decrypt } = require('../crypto');
 const { nowLocal, todayLocal } = require('../localtime');
 const F = require('../files');
 const { buildZip } = require('../zip');
+const { buildXlsx, sendXlsx } = require('../xlsx');
 const { clockPush } = require('../clock-push');
 
 const router = express.Router();
@@ -545,13 +546,25 @@ router.get('/events/:id/expenses.zip', ah(async (req, res) => {
         entries.push({ name: photo, data: buf }); bytes += buf.length;
       }
     }
-    return [i + 1, r.spent_on, r.person, (EXP_CATS.find(([c]) => c === r.category) || [, r.category])[1], r.description, r.km === null ? '' : r.km, r.amount, r.status, r.decided_by, photo];
+    return [i + 1, r.spent_on, r.person, catName(r.category), r.description || '', r.km === null ? null : r.km, r.amount, ST_X[r.status] || r.status, r.decided_by || '',
+      photo ? { text: `Abrir fatura ${i + 1}`, href: photo } : 'sem foto'];
   });
-  const header = ['N.º', 'Data', 'Pessoa', 'Categoria', 'Descrição', 'Km', 'Valor (€)', 'Estado', 'Decidido por', 'Fotografia'];
-  const total = d.rows.filter((r) => ['aprovada', 'paga'].includes(r.status)).reduce((s, r) => s + r.amount, 0);
-  const csv = [[`${d.ev.code} — ${d.ev.title}`], [`${fmtD(d.ev.start_d)} a ${fmtD(d.ev.end_d)}`, d.ev.client || '', d.ev.location || ''], [], header, ...lines, [], ['', '', '', '', 'Total aprovado', '', Math.round(total * 100) / 100]]
-    .map((r) => r.map(csvCell).join(';')).join('\r\n');
-  entries.unshift({ name: 'despesas.csv', data: Buffer.from('\ufeff' + csv, 'utf8') });
+  const sub = subtitleFor(req, d.ev.start_d, d.ev.end_d, [`${d.ev.code} — ${d.ev.title}`, d.ev.client, d.ev.location].filter(Boolean).join(' · '));
+  const xlsx = buildXlsx({ sheets: [
+    { name: 'Despesas', title: `Despesas do evento ${d.ev.code}`, subtitle: sub,
+      columns: [{ header: 'N.º', type: 'int', total: 'label' }, { header: 'Data', type: 'date' }, { header: 'Pessoa', type: 'text' }, { header: 'Categoria', type: 'text' },
+        { header: 'Descrição', type: 'text' }, { header: 'Km', type: 'num1' }, { header: 'Valor', type: 'money', total: 'sum' }, { header: 'Estado', type: 'status' },
+        { header: 'Decidido por', type: 'text' }, { header: 'Fatura', type: 'link' }],
+      rows: lines,
+      notes: ['As faturas estão na pasta "faturas" ao lado deste ficheiro: extraia o ZIP e clique em "Abrir fatura".'] },
+    summarySheet('Por pessoa', 'Resumo por pessoa', sub, 'Pessoa', d.rows.filter((r) => r.status !== 'rejeitada'), (r) => r.person, [
+      { header: 'Total', type: 'money', value: (r) => r.amount },
+      { header: 'Aprovado', type: 'money', value: (r) => (['aprovada', 'paga'].includes(r.status) ? r.amount : 0) },
+      { header: 'Por aprovar', type: 'money', value: (r) => (r.status === 'pendente' ? r.amount : 0) }]),
+    summarySheet('Por categoria', 'Resumo por categoria', sub, 'Categoria', d.rows.filter((r) => r.status !== 'rejeitada'), (r) => catName(r.category), [
+      { header: 'Total', type: 'money', value: (r) => r.amount }]),
+  ] });
+  entries.unshift({ name: `despesas_${safe(d.ev.code)}.xlsx`, data: xlsx });
   const zip = buildZip(entries);
   await audit(req, 'EVENT_EXPENSES_EXPORTED', { event: d.ev.id, count: d.rows.length });
   res.set('Content-Type', 'application/zip');
@@ -837,49 +850,85 @@ router.get('/stats', ah(async (req, res) => {
 }));
 
 // =====================================================================
-//  EXPORTAÇÕES (CSV compatível com Excel: ; e BOM UTF-8)
+//  EXPORTAÇÕES PARA EXCEL (.xlsx formatado)
 // =====================================================================
-const csvCell = (v) => {
-  if (v === null || v === undefined) return '';
-  let s = typeof v === 'number' ? String(v).replace('.', ',') : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // evita fórmulas maliciosas no Excel
-  return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-function sendCsv(res, filename, header, rows) {
-  const body = [header, ...rows].map((r) => r.map(csvCell).join(';')).join('\r\n');
-  res.set('Content-Type', 'text/csv; charset=utf-8');
-  res.set('Content-Disposition', `attachment; filename="${filename}"`);
-  res.set('Cache-Control', 'no-store');
-  res.send('﻿' + body);
+const ST_T = { registado: 'Por aprovar', aprovado: 'Aprovado', rejeitado: 'Recusado' };
+const ST_X = { pendente: 'Por aprovar', aprovada: 'Aprovada', rejeitada: 'Recusada', paga: 'Paga' };
+const ST_I = { rascunho: 'Rascunho', emitida: 'Emitida', paga: 'Paga', anulada: 'Anulada' };
+const ST_E = { orcamento: 'Orçamento', planeado: 'Planeado', confirmado: 'Confirmado', concluido: 'Concluído', cancelado: 'Cancelado', rascunho: 'Rascunho' };
+const ACT_T = { evento: 'Evento', viagem: 'Viagem', conducao: 'Condução', trabalho: 'Armazém / escritório' };
+const KIND_T = { ponto: 'Ponto', servico: 'Serviço', manual: 'Manual' };
+const catName = (c) => (EXP_CATS.find(([k]) => k === c) || [, c])[1];
+const stampNow = () => { const n = nowLocal(); return `${fmtD(n.slice(0, 10))} ${n.slice(11, 16)}`; };
+const subtitleFor = (req, from, to, extra) => [req.tenant.name, from ? `${fmtD(from)} a ${fmtD(to)}` : '', extra, `exportado em ${stampNow()}`].filter(Boolean).join(' · ');
+
+// Folha de resumo: agrupa por uma coluna e soma outras
+function summarySheet(name, title, sub, groupHeader, rows, groupFn, sums) {
+  const m = new Map();
+  for (const r of rows) {
+    const k = groupFn(r); if (!m.has(k)) m.set(k, sums.map(() => 0).concat([0]));
+    const acc = m.get(k); sums.forEach((sm, i) => { acc[i] += Number(sm.value(r)) || 0; }); acc[sums.length] += 1;
+  }
+  return {
+    name, title, subtitle: sub,
+    columns: [{ header: groupHeader, type: 'text', total: 'label' }, { header: 'Registos', type: 'int', total: 'sum' }, ...sums.map((sm) => ({ header: sm.header, type: sm.type, total: 'sum' }))],
+    rows: [...m].sort((x, y) => String(x[0]).localeCompare(String(y[0]), 'pt')).map(([k, acc]) => [k, acc[sums.length], ...acc.slice(0, sums.length)]),
+  };
 }
 
 router.get('/export/:name', ah(async (req, res) => {
   const { from, to } = period(req, 31);
   const me = await myPerson(req);
-  const name = String(req.params.name).replace(/\.csv$/, '');
+  const name = String(req.params.name).replace(/\.(csv|xlsx)$/, '');
   const stamp = `${from}_${to}`;
+  const all = isMgr(req) && req.query.scope !== 'mine';
+  const sub = subtitleFor(req, from, to, all ? '' : (me ? 'os meus registos' : ''));
+
   if (name === 'horas') {
-    const all = isMgr(req) && req.query.scope !== 'mine';
     const [rows] = await req.tpool.execute(
       `${TE_SELECT} WHERE te.start_at >= ? AND te.start_at < DATE_ADD(?, INTERVAL 1 DAY) ${all ? '' : 'AND te.person_id = ?'} ORDER BY person, te.start_at`,
       all ? [from, to] : [from, to, me ? me.id : 0]);
-    return sendCsv(res, `horas_${stamp}.csv`, ['Pessoa', 'Data', 'Início', 'Fim', 'Pausa (min)', 'Horas', 'Tipo', 'Evento', 'Estado', 'Nota'],
-      rows.map((r) => [r.person, r.start_at.slice(0, 10), r.start_at.slice(11), r.end_at ? r.end_at.slice(11) : '', r.break_minutes, Math.round((num(r.minutes) / 60) * 100) / 100, r.kind, r.event_code ? `${r.event_code} ${r.event_title}` : '', r.status, r.note]));
+    const data = rows.map((r) => [r.person, r.start_at.slice(0, 10), r.start_at.slice(11), r.end_at ? r.end_at.slice(11) : '', r.break_minutes || null, r.end_at ? num(r.minutes) : null,
+      r.activity ? ACT_T[r.activity] : KIND_T[r.kind], r.event_code ? `${r.event_code} · ${r.event_title}` : '', r.vehicle || '', ST_T[r.status] || r.status, r.note || '']);
+    return sendXlsx(res, `horas_${stamp}.xlsx`, { sheets: [
+      { name: 'Horas', title: 'Registo de horas', subtitle: sub,
+        columns: [{ header: 'Pessoa', type: 'text', total: 'label' }, { header: 'Data', type: 'date' }, { header: 'Entrada', type: 'time' }, { header: 'Saída', type: 'time' },
+          { header: 'Pausa (min)', type: 'int' }, { header: 'Horas', type: 'duration', total: 'sum' }, { header: 'Tipo', type: 'text' }, { header: 'Evento', type: 'text' },
+          { header: 'Viatura', type: 'text' }, { header: 'Estado', type: 'status' }, { header: 'Nota', type: 'text' }],
+        rows: data, notes: ['Horas em h:mm, já descontadas as pausas. Os totais acompanham os filtros.'] },
+      summarySheet('Resumo por pessoa', 'Horas por pessoa', sub, 'Pessoa', rows.filter((r) => r.end_at && r.status !== 'rejeitado'), (r) => r.person, [
+        { header: 'Horas', type: 'duration', value: (r) => num(r.minutes) },
+        { header: 'Horas aprovadas', type: 'duration', value: (r) => (r.status === 'aprovado' ? num(r.minutes) : 0) },
+      ]),
+    ] });
   }
   if (name === 'despesas') {
-    const all = isMgr(req) && req.query.scope !== 'mine';
     const [rows] = await req.tpool.execute(`${EXP_SELECT} WHERE x.spent_on BETWEEN ? AND ? ${all ? '' : 'AND x.person_id = ?'} ORDER BY person, x.spent_on`,
       all ? [from, to] : [from, to, me ? me.id : 0]);
-    return sendCsv(res, `despesas_${stamp}.csv`, ['Pessoa', 'Data', 'Categoria', 'Descrição', 'Km', 'Valor (€)', 'Evento', 'Estado'],
-      rows.map((r) => [r.person, r.spent_on, (EXP_CATS.find(([c]) => c === r.category) || [, r.category])[1], r.description, r.km === null ? '' : num(r.km), num(r.amount), r.event_code ? `${r.event_code} ${r.event_title}` : '', r.status]));
+    return sendXlsx(res, `despesas_${stamp}.xlsx`, { sheets: [
+      { name: 'Despesas', title: 'Despesas', subtitle: sub,
+        columns: [{ header: 'Pessoa', type: 'text', total: 'label' }, { header: 'Data', type: 'date' }, { header: 'Categoria', type: 'text' }, { header: 'Descrição', type: 'text' },
+          { header: 'Km', type: 'num1' }, { header: 'Valor', type: 'money', total: 'sum' }, { header: 'Evento', type: 'text' }, { header: 'Estado', type: 'status' }, { header: 'Fatura', type: 'text' }],
+        rows: rows.map((r) => [r.person, r.spent_on, catName(r.category), r.description || '', r.km === null ? null : num(r.km), num(r.amount),
+          r.event_code ? `${r.event_code} · ${r.event_title}` : '', ST_X[r.status] || r.status, r.file_id ? 'Sim' : 'Não']) },
+      summarySheet('Por categoria', 'Despesas por categoria', sub, 'Categoria', rows.filter((r) => r.status !== 'rejeitada'), (r) => catName(r.category), [
+        { header: 'Valor', type: 'money', value: (r) => num(r.amount) }]),
+      summarySheet('Por pessoa', 'Despesas por pessoa', sub, 'Pessoa', rows.filter((r) => r.status !== 'rejeitada'), (r) => r.person, [
+        { header: 'Valor', type: 'money', value: (r) => num(r.amount) },
+        { header: 'Aprovado', type: 'money', value: (r) => (['aprovada', 'paga'].includes(r.status) ? num(r.amount) : 0) }]),
+    ] });
   }
   if (name === 'faturacao') {
     if (!isFin(req)) return forbid(res);
     const [rows] = await req.tpool.execute(
       `SELECT i.code, CONCAT_WS(' ', p.first_name, p.last_name) AS person, ${DF('i.period_from')} AS pf, ${DF('i.period_to')} AS pt, i.hours, i.days, i.amount_work, i.amount_expenses, i.total, i.status, i.external_number, ${DF('i.paid_at')} AS paid
          FROM invoices i JOIN people p ON p.id = i.person_id WHERE i.period_to >= ? AND i.period_from <= ? ORDER BY i.code`, [from, to]);
-    return sendCsv(res, `faturacao_${stamp}.csv`, ['Documento', 'Pessoa', 'De', 'Até', 'Horas', 'Dias', 'Trabalho (€)', 'Despesas (€)', 'Total (€)', 'Estado', 'N.º fatura/recibo', 'Pago em'],
-      rows.map((r) => [r.code, r.person, r.pf, r.pt, num(r.hours), num(r.days), num(r.amount_work), num(r.amount_expenses), num(r.total), r.status, r.external_number, r.paid]));
+    return sendXlsx(res, `faturacao_${stamp}.xlsx`, { sheets: [{ name: 'Faturação', title: 'Faturação de freelancers e prestadores', subtitle: sub,
+      columns: [{ header: 'Documento', type: 'text', total: 'label' }, { header: 'Pessoa', type: 'text' }, { header: 'De', type: 'date' }, { header: 'Até', type: 'date' },
+        { header: 'Horas', type: 'num', total: 'sum' }, { header: 'Dias', type: 'num1', total: 'sum' }, { header: 'Trabalho', type: 'money', total: 'sum' },
+        { header: 'Despesas', type: 'money', total: 'sum' }, { header: 'Total', type: 'money', total: 'sum' }, { header: 'Estado', type: 'status' },
+        { header: 'N.º fatura/recibo', type: 'text' }, { header: 'Pago em', type: 'date' }],
+      rows: rows.map((r) => [r.code, r.person, r.pf, r.pt, num(r.hours), num(r.days), num(r.amount_work), num(r.amount_expenses), num(r.total), ST_I[r.status] || r.status, r.external_number || '', r.paid]) }] });
   }
   if (name === 'eventos') {
     if (!isMgr(req)) return forbid(res);
@@ -889,25 +938,52 @@ router.get('/export/:name', ah(async (req, res) => {
               (SELECT COUNT(*) FROM assignments a JOIN services sv ON sv.id = a.service_id WHERE sv.event_id = e.id AND a.status = 'marcado') AS booked
          FROM events e LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN locations l ON l.id = e.location_id
         WHERE e.start_at >= ? AND e.start_at < DATE_ADD(?, INTERVAL 1 DAY) ORDER BY e.start_at`, [from, to]);
-    return sendCsv(res, `eventos_${stamp}.csv`, ['Código', 'Evento', 'Estado', 'Tipo', 'Início', 'Fim', 'Cliente', 'Local', 'Pessoas necessárias', 'Marcadas'],
-      rows.map((r) => [r.code, r.title, r.status, r.event_type, r.s.replace('T', ' '), r.f.replace('T', ' '), r.client, r.location, num(r.needed), num(r.booked)]));
+    return sendXlsx(res, `eventos_${stamp}.xlsx`, { sheets: [{ name: 'Eventos', title: 'Eventos', subtitle: sub,
+      columns: [{ header: 'Código', type: 'text', total: 'label' }, { header: 'Evento', type: 'text' }, { header: 'Estado', type: 'status' }, { header: 'Tipo', type: 'text' },
+        { header: 'Início', type: 'datetime' }, { header: 'Fim', type: 'datetime' }, { header: 'Cliente', type: 'text' }, { header: 'Local', type: 'text' },
+        { header: 'Pessoas necessárias', type: 'int', total: 'sum' }, { header: 'Marcadas', type: 'int', total: 'sum' }, { header: 'Em falta', type: 'int', total: 'sum' }],
+      rows: rows.map((r) => [r.code, r.title, ST_E[r.status] || r.status, r.event_type || '', r.s, r.f, r.client || '', r.location || '', num(r.needed), num(r.booked), Math.max(0, num(r.needed) - num(r.booked)) || null]) }] });
   }
   if (name === 'quilometros') {
-    const all = isMgr(req) && req.query.scope !== 'mine';
     const [rows] = await req.tpool.execute(
       `SELECT ${DF('k.log_date')} AS d, v.name AS vehicle, v.plate, CONCAT_WS(' ', p.first_name, p.last_name) AS person, dp.name AS dept,
               e.code AS event_code, k.odometer_start, k.odometer_end, k.distance, k.note
          FROM vehicle_km_logs k JOIN vehicles v ON v.id = k.vehicle_id JOIN people p ON p.id = k.person_id
          LEFT JOIN departments dp ON dp.id = k.department_id LEFT JOIN events e ON e.id = k.event_id
         WHERE k.log_date BETWEEN ? AND ? ${all ? '' : 'AND k.person_id = ?'} ORDER BY k.log_date, v.name`, all ? [from, to] : [from, to, me ? me.id : 0]);
-    return sendCsv(res, `quilometros_${stamp}.csv`, ['Data', 'Viatura', 'Matrícula', 'Motorista', 'Departamento', 'Evento', 'Km início', 'Km fim', 'Km feitos', 'Nota'],
-      rows.map((r) => [r.d, r.vehicle, r.plate, r.person, r.dept, r.event_code, r.odometer_start, r.odometer_end, r.distance, r.note]));
-  }
-  if (name === 'banco-horas') {
-    if (!isMgr(req)) return forbid(res);
-    return res.status(400).json({ error: 'USE_SUMMARY', message: 'Use a exportação no ecrã do banco de horas.' });
+    const kmVal = (r) => num(r.distance);
+    return sendXlsx(res, `quilometros_${stamp}.xlsx`, { sheets: [
+      { name: 'Quilómetros', title: 'Folha de quilómetros', subtitle: sub,
+        columns: [{ header: 'Data', type: 'date', total: 'label' }, { header: 'Viatura', type: 'text' }, { header: 'Matrícula', type: 'text' }, { header: 'Motorista', type: 'text' },
+          { header: 'Departamento', type: 'text' }, { header: 'Evento', type: 'text' }, { header: 'Km início', type: 'int' }, { header: 'Km fim', type: 'int' },
+          { header: 'Km feitos', type: 'int', total: 'sum' }, { header: 'Nota', type: 'text' }],
+        rows: rows.map((r) => [r.d, r.vehicle, r.plate || '', r.person, r.dept || '', r.event_code || '', r.odometer_start, r.odometer_end, r.distance, r.note || '']) },
+      summarySheet('Por viatura', 'Quilómetros por viatura', sub, 'Viatura', rows, (r) => `${r.vehicle}${r.plate ? ' · ' + r.plate : ''}`, [{ header: 'Km', type: 'int', value: kmVal }]),
+      summarySheet('Por motorista', 'Quilómetros por motorista', sub, 'Motorista', rows, (r) => r.person, [{ header: 'Km', type: 'int', value: kmVal }]),
+      summarySheet('Por departamento', 'Quilómetros por departamento', sub, 'Departamento', rows, (r) => r.dept || 'Sem departamento', [{ header: 'Km', type: 'int', value: kmVal }]),
+    ] });
   }
   res.status(404).json({ error: 'NOT_FOUND' });
+}));
+
+// Tabelas montadas no ecrã (banco de horas, estatísticas) → Excel formatado
+const TABLE_TYPES = new Set(['text', 'int', 'num', 'num1', 'money', 'duration', 'hours', 'date', 'datetime', 'time', 'pct', 'status']);
+router.post('/export/table', ah(async (req, res) => {
+  const b = req.body || {};
+  const sheets = (Array.isArray(b.sheets) ? b.sheets : []).slice(0, 8).map((sh) => {
+    const columns = (Array.isArray(sh.columns) ? sh.columns : []).slice(0, 30).map((c) => ({
+      header: str(c.header, 60) || '—', type: TABLE_TYPES.has(c.type) ? c.type : 'text', total: ['sum', 'label'].includes(c.total) ? c.total : undefined }));
+    const rows = (Array.isArray(sh.rows) ? sh.rows : []).slice(0, 5000).map((r) => columns.map((c, i) => {
+      const v = Array.isArray(r) ? r[i] : null;
+      if (v === null || v === undefined) return null;
+      if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+      return String(v).slice(0, 500);
+    }));
+    return { name: str(sh.name, 31), title: str(sh.title, 120), subtitle: subtitleFor(req, null, null, str(sh.subtitle, 160)), columns, rows };
+  }).filter((sh) => sh.columns.length);
+  if (!sheets.length) return bad(res, 'Nada para exportar.');
+  await audit(req, 'TABLE_EXPORTED', { title: sheets[0].title });
+  sendXlsx(res, `${(str(b.filename, 60) || 'avcrew').replace(/[^\w.-]+/g, '_')}.xlsx`, { sheets });
 }));
 
 module.exports = router;

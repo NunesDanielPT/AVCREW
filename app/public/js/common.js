@@ -80,7 +80,18 @@ window.AV = (() => {
       x.send(file);
     });
   }
+  // Pede um ficheiro gerado no servidor (ex.: Excel de uma tabela) e descarrega-o
+  async function download(url, body, filename) {
+    const token = await getCsrf();
+    const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token }, body: JSON.stringify(body) });
+    if (!r.ok) { let m = `Erro ${r.status}`; try { m = (await r.json()).message || m; } catch { /* sem corpo */ } return { ok: false, message: m }; }
+    const blob = await r.blob();
+    const a = el('a', { href: URL.createObjectURL(blob), download: filename });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return { ok: true };
+  }
   const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-  return { api, showMsg, el, logout, apiBase, isAdminArea, upload, fmtSize };
+  return { api, showMsg, el, logout, apiBase, isAdminArea, upload, download, fmtSize };
 })();

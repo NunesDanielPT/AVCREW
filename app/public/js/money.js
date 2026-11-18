@@ -39,7 +39,12 @@ window.AV_EXT.push((ctx) => {
       quick('Este mês', m0, d), quick('Mês passado', pm, pmEnd), quick('30 dias', addDays(d, -30), d));
   };
   const CSV_NAMES = { horas: 'Horas', despesas: 'Despesas', faturacao: 'Faturação', eventos: 'Eventos', quilometros: 'Quilómetros' };
-  const csvLink = (name, from, to, extra = '', label) => el('a', { class: 'ghost', href: `/api/export/${name}.csv?from=${from}&to=${to}${extra}`, download: '' }, label || `⬇ ${CSV_NAMES[name]} (Excel)`);
+  const csvLink = (name, from, to, extra = '', label) => el('a', { class: 'ghost', href: `/api/export/${name}.xlsx?from=${from}&to=${to}${extra}`, download: '' }, label || `⬇ ${CSV_NAMES[name]} (Excel)`);
+  // Exporta uma tabela do ecrã para Excel formatado (gerado no servidor)
+  async function exportTable(filename, sheets) {
+    const r = await AV.download('/api/export/table', { filename, sheets }, `${filename}.xlsx`);
+    if (!r.ok) toast(r.message);
+  }
   const printBtn = () => el('button', { class: 'ghost', onclick: () => window.print() }, '🖨 Imprimir / PDF');
   const STATUS_T = { registado: ['Por aprovar', 'warn'], aprovado: ['Aprovado', 'on'], rejeitado: ['Recusado', 'off'] };
   const STATUS_X = { pendente: ['Por aprovar', 'warn'], aprovada: ['Aprovada', 'on'], rejeitada: ['Recusada', 'off'], paga: ['Paga', 'accent'] };
@@ -387,15 +392,15 @@ window.AV_EXT.push((ctx) => {
         el('td', {}, p.pending ? el('span', { class: 'pill warn' }, String(p.pending)) : '0'),
         el('td', {}, p.expected === null ? el('span', { class: 'muted' }, '—') : `${hm(p.expected)} (${p.workdays} d.)`),
         el('td', {}, p.balance === null ? '' : el('strong', { class: p.balance < 0 ? 'neg' : 'pos' }, (p.balance > 0 ? '+' : '') + hm(p.balance))))));
-      const exportCsv = () => {
-        const lines = [['Pessoa', 'Tipo', 'Planeado (h)', 'Registado (h)', 'Aprovado (h)', 'Esperado (h)', 'Saldo (h)']]
-          .concat(rows.map((p) => [p.name, p.type, p.planned / 60, p.worked / 60, p.approved / 60, p.expected === null ? '' : p.expected / 60, p.balance === null ? '' : p.balance / 60]
-            .map((v) => (typeof v === 'number' ? v.toFixed(2).replace('.', ',') : `"${String(v).replace(/"/g, '""')}"`))));
-        const blob = new Blob(['﻿' + lines.map((l) => l.join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-        const a = el('a', { href: URL.createObjectURL(blob), download: `banco-horas_${data.month}.csv` }); document.body.append(a); a.click(); a.remove();
-      };
+      const TYPE_T = { funcionario: 'Funcionário', freelancer: 'Freelancer', prestador: 'Prestador' };
+      const exportCsv = () => exportTable(`banco-horas_${data.month}`, [{ name: 'Banco de horas', title: `Banco de horas — ${data.month.slice(5)}/${data.month.slice(0, 4)}`,
+        subtitle: 'Esperado = horas semanais ÷ 5 × dias úteis (sem ausências aprovadas). Saldo = registado − esperado.',
+        columns: [{ header: 'Pessoa', type: 'text', total: 'label' }, { header: 'Tipo', type: 'text' }, { header: 'Planeado', type: 'duration', total: 'sum' },
+          { header: 'Registado', type: 'duration', total: 'sum' }, { header: 'Aprovado', type: 'duration', total: 'sum' }, { header: 'Por aprovar', type: 'int', total: 'sum' },
+          { header: 'Dias úteis', type: 'int' }, { header: 'Esperado', type: 'duration', total: 'sum' }, { header: 'Saldo (h)', type: 'hours', total: 'sum' }],
+        rows: rows.map((p) => [p.name, TYPE_T[p.type] || p.type, p.planned, p.worked, p.approved, p.pending, p.expected === null ? null : p.workdays, p.expected, p.balance === null ? null : Math.round((p.balance / 60) * 100) / 100]) }]);
       box.replaceChildren(el('div', { class: 'card' },
-        el('div', { class: 'toolbar' }, el('h2', { class: 'grow' }, 'Banco de horas'), monthSel, el('button', { class: 'ghost', onclick: exportCsv }, '⬇ Excel (CSV)'), printBtn()),
+        el('div', { class: 'toolbar' }, el('h2', { class: 'grow' }, 'Banco de horas'), monthSel, el('button', { class: 'ghost', onclick: exportCsv }, '⬇ Excel'), printBtn()),
         el('p', { class: 'muted' }, 'Esperado = horas semanais contratadas ÷ 5 × dias úteis do mês (sem fins de semana e sem ausências aprovadas). Saldo = registado − esperado. Defina as horas semanais na ficha da pessoa.'),
         rows.length ? el('div', { class: 'table-scroll' }, el('table', { class: 'data static' },
           el('thead', {}, el('tr', {}, ...['Pessoa', 'Planeado', 'Registado', 'Aprovado', 'Por aprovar', 'Esperado', 'Saldo'].map((h) => el('th', {}, h)))), tbody))
@@ -901,19 +906,18 @@ window.AV_EXT.push((ctx) => {
     }));
   }
   // Tabela ordenável com exportação para Excel
-  function statTable(title, file, rows, cols) {
+  function statTable(title, file, rows, cols, periodLabel) {
     const card = el('div', { class: 'card' });
     let sortKey = cols[2] ? cols[2][0] : cols[0][0]; let dir = -1;
     const fmtCell = (k, v) => (typeof v === 'number' ? (k === 'hours' || k === 'approved' ? `${num(v)} h` : k === 'km' ? num(v, 0) : num(v, 1)) : v);
     function draw() {
       const sorted = [...rows].sort((a, b) => (typeof a[sortKey] === 'number' ? (a[sortKey] - b[sortKey]) : String(a[sortKey]).localeCompare(String(b[sortKey]))) * dir);
       const tot = {}; for (const [k] of cols.slice(1)) tot[k] = rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
-      const exportCsv = () => {
-        const lines = [cols.map(([, h]) => h)].concat(sorted.map((r) => cols.map(([k]) => (typeof r[k] === 'number' ? String(r[k]).replace('.', ',') : `"${String(r[k] ?? '').replace(/"/g, '""')}"`))));
-        const blob = new Blob(['\ufeff' + lines.map((l) => l.join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-        const a = el('a', { href: URL.createObjectURL(blob), download: `estatisticas_${file}.csv` }); document.body.append(a); a.click(); a.remove();
-      };
-      card.replaceChildren(el('div', { class: 'toolbar' }, el('h2', { class: 'grow' }, title), el('button', { class: 'ghost no-print', onclick: exportCsv }, '⬇ Excel (CSV)')),
+      const TYPE = { hours: 'hours', approved: 'hours', km: 'int', name: 'text' };
+      const exportCsv = () => exportTable(`estatisticas_${file}`, [{ name: title, title: `Estatísticas — ${title.toLowerCase()}`, subtitle: periodLabel ? periodLabel() : '',
+        columns: cols.map(([k, h], i) => ({ header: h, type: TYPE[k] || (i === 0 ? 'text' : 'int'), total: i === 0 ? 'label' : 'sum' })),
+        rows: sorted.map((r) => cols.map(([k]) => r[k])) }]);
+      card.replaceChildren(el('div', { class: 'toolbar' }, el('h2', { class: 'grow' }, title), el('button', { class: 'ghost no-print', onclick: exportCsv }, '⬇ Excel')),
         rows.length ? el('div', { class: 'table-scroll' }, el('table', { class: 'data static' },
           el('thead', {}, el('tr', {}, ...cols.map(([k, h]) => {
             const th = el('th', { class: 'sortable' + (k === sortKey ? ' sorted' : '') }, h + (k === sortKey ? (dir < 0 ? ' ↓' : ' ↑') : ''));
@@ -939,6 +943,26 @@ window.AV_EXT.push((ctx) => {
     const EV_ST = { planeado: 'Planeado', confirmado: 'Confirmado', concluido: 'Concluído', cancelado: 'Cancelado', orcamento: 'Orçamento', rascunho: 'Rascunho' };
     const AS_ST = { solicitado: 'Pedidos sem resposta', marcado: 'Marcados', rejeitado: 'Recusados' };
     const IN_ST = { rascunho: 'Rascunho', emitida: 'Emitida', paga: 'Paga' };
+    // Um só Excel com todas as tabelas das estatísticas (uma folha por tema)
+    function exportAll(data) {
+      const per = `${fmtD(from)} a ${fmtD(to)}`;
+      const T = (k) => ({ hours: 'hours', approved: 'hours' }[k] || 'int');
+      const simple = (name, title, h1, h2, rows, type = 'int') => ({ name, title, subtitle: per,
+        columns: [{ header: h1, type: 'text', total: 'label' }, { header: h2, type, total: 'sum' }], rows: rows.map((r) => [r.k, r.n]) });
+      const P = [['name', 'Pessoa'], ['days', 'Dias trabalhados'], ['hours', 'Horas'], ['approved', 'Horas aprovadas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km conduzidos']];
+      const D = [['name', 'Departamento'], ['people', 'Pessoas'], ['days', 'Dias com trabalho'], ['person_days', 'Dias-pessoa'], ['hours', 'Horas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km']];
+      const tab = (name, title, cols, rows) => ({ name, title, subtitle: per,
+        columns: cols.map(([k, h], i) => ({ header: h, type: i === 0 ? 'text' : T(k), total: i === 0 ? 'label' : 'sum' })), rows: rows.map((r) => cols.map(([k]) => r[k])) });
+      exportTable(`estatisticas_${from}_${to}`, [
+        tab('Por pessoa', 'Estatísticas por pessoa', P, data.people),
+        tab('Por departamento', 'Estatísticas por departamento', D, data.departments),
+        simple('Eventos por mês', 'Eventos por mês', 'Mês', 'Eventos', data.byMonth),
+        simple('Clientes', 'Clientes com mais eventos', 'Cliente', 'Eventos', data.topClients),
+        simple('Km por mês', 'Quilómetros por mês', 'Mês', 'Km', data.kmByMonth),
+        simple('Km por viatura', 'Quilómetros por viatura', 'Viatura', 'Km', data.kmByVehicle),
+        simple('Despesas', 'Despesas aprovadas por categoria', 'Categoria', 'Valor', data.expByCat, 'money'),
+      ]);
+    }
     async function load() {
       const { ok, data } = await api('GET', `/api/stats?from=${from}&to=${to}`);
       if (!ok) { box.replaceChildren(errorBox(data.message)); return; }
@@ -967,10 +991,11 @@ window.AV_EXT.push((ctx) => {
           card('Quilómetros por mês', columns(data.kmByMonth), true),
           card('Quilómetros por viatura', bars(data.kmByVehicle, { valueFmt: (v) => `${num(v, 0)} km` }))),
         statTable('Por pessoa', 'pessoas', data.people,
-          [['name', 'Pessoa'], ['days', 'Dias trabalhados'], ['hours', 'Horas'], ['approved', 'Horas aprovadas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km conduzidos']]),
+          [['name', 'Pessoa'], ['days', 'Dias trabalhados'], ['hours', 'Horas'], ['approved', 'Horas aprovadas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km conduzidos']], () => `${fmtD(from)} a ${fmtD(to)}`),
         statTable('Por departamento', 'departamentos', data.departments,
-          [['name', 'Departamento'], ['people', 'Pessoas'], ['days', 'Dias com trabalho'], ['person_days', 'Dias-pessoa'], ['hours', 'Horas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km']]),
+          [['name', 'Departamento'], ['people', 'Pessoas'], ['days', 'Dias com trabalho'], ['person_days', 'Dias-pessoa'], ['hours', 'Horas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km']], () => `${fmtD(from)} a ${fmtD(to)}`),
         el('div', { class: 'toolbar no-print' }, el('span', { class: 'muted grow' }, 'Exportar dados do período:'),
+          el('button', { class: 'btn', onclick: () => exportAll(data) }, '⬇ Estatísticas completas (Excel)'),
           csvLink('eventos', from, to), csvLink('horas', from, to), csvLink('despesas', from, to), csvLink('quilometros', from, to), csvLink('faturacao', from, to)));
     }
     load();

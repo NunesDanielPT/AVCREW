@@ -70,6 +70,7 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 // A fotografia de perfil precisa de um limite maior; o resto da API fica nos 50 KB
 app.use('/api/me/photo', express.json({ limit: '500kb' }));
 app.use('/api/settings/logo', express.json({ limit: '500kb' }));
+app.use('/api/export/table', express.json({ limit: '2mb' }));
 app.use(express.json({ limit: '50kb' }));
 
 const store = new MySQLStore({
