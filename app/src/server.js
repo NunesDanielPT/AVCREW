@@ -24,6 +24,9 @@ const fileRoutes = require('./routes/files');
 const teamRoutes = require('./routes/team');
 const moneyRoutes = require('./routes/money');
 const kmRoutes = require('./routes/km');
+const pushRoutes = require('./routes/push');
+const { startClockTicker } = require('./clock-push');
+const webpush = require('./webpush');
 const { startScheduler } = require('./notifications');
 const { getLogo, logoVersion, sendLogo } = require('./branding');
 const { getTenantBySlug, getTenantPool } = require('./tenants');
@@ -143,6 +146,7 @@ app.use('/api', fileRoutes);
 app.use('/api', teamRoutes);
 app.use('/api', moneyRoutes);
 app.use('/api', kmRoutes);
+app.use('/api', pushRoutes);
 app.use('/api', eventRoutes);
 app.use('/api', dataRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
@@ -212,6 +216,8 @@ app.use((err, req, res, next) => {
   await migrateAllTenants();
   startScheduler();
   startPurgeScheduler();
+  await webpush.vapid().catch((e) => console.error('[avcrew] Chaves de notificações:', e.message));
+  startClockTicker();
   app.listen(cfg.port, '0.0.0.0', () =>
     console.log(`[avcrew] A correr na porta ${cfg.port}${cfg.baseDomain ? ` · domínio base ${cfg.baseDomain}` : ''}`));
 })().catch((err) => {

@@ -8,6 +8,7 @@ const { decrypt } = require('../crypto');
 const { nowLocal, todayLocal } = require('../localtime');
 const F = require('../files');
 const { buildZip } = require('../zip');
+const { clockPush } = require('../clock-push');
 
 const router = express.Router();
 router.use(requireTenantAuth);
@@ -148,6 +149,7 @@ router.post('/time/clock', ah(async (req, res) => {
            FROM vehicles v WHERE v.id = ?`, [open.vehicle_id]);
       vehicle = v || null;
     }
+    clockPush(req, req.user.id).catch(() => {});
     return res.json({ ok: true, id: open.id, end_at: t, activity: open.activity, vehicle, event_id: open.event_id });
   }
 
@@ -182,6 +184,7 @@ router.post('/time/clock', ah(async (req, res) => {
        VALUES (?, 'ponto', ?, ?, ?, ?, ?, ?, ?)`,
       [me.id, activity, assignmentId, eventId, vehicleId, t, str(b.note, 500) || null, req.user.id]);
     await audit(req, 'CLOCK_IN', { id: r.insertId, activity, late: t !== now });
+    clockPush(req, req.user.id).catch(() => {});
     return res.json({ ok: true, id: r.insertId, start_at: t });
   }
   bad(res, 'Acção inválida.');

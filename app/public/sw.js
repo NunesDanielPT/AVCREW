@@ -30,3 +30,40 @@ self.addEventListener('fetch', (e) => {
     }));
   }
 });
+
+// ---------- Notificações no telemóvel (Web Push) ----------
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'AVCREW', body: e.data ? e.data.text() : '' }; }
+  const base = { icon: '/static/img/icon-192.png', badge: '/static/img/badge-96.png', lang: 'pt-PT', data: { link: d.link || '#/hoje' } };
+  let title; let opts;
+  if (d.type === 'clock') {
+    // Fica fixa enquanto o trabalho/condução está a decorrer; actualiza sem tocar
+    title = d.title;
+    opts = { ...base, body: d.body, tag: 'avcrew-clock', renotify: false, silent: true, requireInteraction: true,
+      actions: [{ action: 'open', title: 'Abrir / terminar' }], timestamp: Date.now() };
+  } else if (d.type === 'clock-stop') {
+    title = '✔ Trabalho terminado';
+    opts = { ...base, body: 'Bom descanso!', tag: 'avcrew-clock', renotify: false, silent: true };
+  } else {
+    title = d.title || 'AVCREW';
+    opts = { ...base, body: d.body || '', tag: d.tag || undefined, renotify: !!d.tag, vibrate: [120, 60, 120] };
+  }
+  e.waitUntil(self.registration.showNotification(title, opts));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const link = (e.notification.data && e.notification.data.link) || '#/hoje';
+  const target = new URL(`/app${link.startsWith('#') ? link : '#/hoje'}`, self.location.origin).href;
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of all) {
+      if (new URL(c.url).pathname === '/app') { await c.focus(); c.navigate(target).catch(() => {}); return; }
+    }
+    await self.clients.openWindow(target);
+  })());
+});
+
+// O browser mudou a subscrição (raro): pede à app para a registar de novo quando abrir
+self.addEventListener('pushsubscriptionchange', () => {});

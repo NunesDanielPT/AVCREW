@@ -97,6 +97,7 @@ const PREFS = {
     return { widgets, wide };
   },
   notify_email: (v) => (v && typeof v.enabled === 'boolean' ? { enabled: v.enabled } : null),
+  notify_push: (v) => (v && typeof v.enabled === 'boolean' ? { enabled: v.enabled } : null),
 };
 
 router.get('/me/prefs/:key', ah(async (req, res) => {

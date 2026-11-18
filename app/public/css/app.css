@@ -663,3 +663,7 @@ th.sorted { color: var(--accent); }
   .receipts { grid-template-columns: 1fr 1fr; }
   .receipts img { max-height: 120mm; object-fit: contain; }
 }
+
+/* Notificações no telemóvel */
+.push-card { border-color: var(--accent); }
+.push-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }

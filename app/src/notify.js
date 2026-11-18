@@ -5,6 +5,7 @@ const mailer = require('./mailer');
 const { renderNotification } = require('./email-templates');
 const { getLogo } = require('./branding');
 const { getWelcomeTemplate, loginInfo } = require('./access-mail');
+const webpush = require('./webpush');
 
 /**
  * @param {object} ctx
@@ -23,6 +24,11 @@ async function notifyUsers(ctx, userIds, n, exceptUserId) {
       'INSERT IGNORE INTO notifications (user_id, kind, ref_key, title, body, link) VALUES (?, ?, ?, ?, ?, ?)',
       [uid, n.kind, key, n.title.slice(0, 200), (n.body || '').slice(0, 500), n.link || null]);
     if (r.affectedRows) fresh.push(uid);
+  }
+  if (fresh.length && n.push !== false) {
+    webpush.sendToUsers(ctx.tpool, fresh, { title: n.title.slice(0, 120), body: (n.body || '').slice(0, 240), link: n.link || '#/painel', tag: `avcrew-${n.kind}` },
+      { urgency: /request|booked|cancel|removed|rejected|alert|due|expir/.test(n.kind) ? 'high' : 'normal' })
+      .catch((e) => console.error('[avcrew] Push de notificação:', e.code || e.message));
   }
   if (fresh.length && n.email !== false) {
     sendEmails(ctx, fresh, n).catch((e) => console.error('[avcrew] Email de notificação:', e.code || e.message));

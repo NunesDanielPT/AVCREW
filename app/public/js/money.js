@@ -188,6 +188,26 @@ window.AV_EXT.push((ctx) => {
         msg, el('div', { class: 'clock-actions' }, ok, el('button', { class: 'ghost', onclick: () => panel.replaceChildren() }, 'Cancelar')));
     }
 
+    // Notificação fixa no telemóvel com o tempo a contar (a app actualiza-a enquanto está aberta;
+    // com a app fechada o servidor actualiza-a de 10 em 10 minutos)
+    let ticker = null;
+    const P = window.AV_PWA_PUSH;
+    const clockText = () => {
+      const o = data && data.open; if (!o) return null;
+      const mins = (Date.now() - startMs) / 60000;
+      return [`${ACT_ICON[o.activity] || '⏱'} ${o.activity_label} · ${hm(mins)}`, [`Desde ${fmtT(o.start_at)}`, o.event_code, o.vehicle].filter(Boolean).join(' · ')];
+    };
+    let startMs = 0;
+    const pushLocal = () => { const t = clockText(); if (t && P) P.showClock(t[0], t[1]); };
+    function startTicker() {
+      clearInterval(ticker);
+      if (!data.open) { if (P) P.clearClock(); return; }
+      startMs = Date.now() - (new Date(data.now) - new Date(data.open.start_at));
+      pushLocal();
+      ticker = setInterval(() => { if (!card.isConnected) { clearInterval(ticker); return; } pushLocal(); }, 60000);
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden && card.isConnected) pushLocal(); });
+
     async function draw() {
       const r = await api('GET', '/api/time/clock');
       if (!r.ok) { card.replaceChildren(errorBox(r.data.message)); return; }
@@ -210,9 +230,41 @@ window.AV_EXT.push((ctx) => {
           el('div', { class: 'clock-actions' }, el('button', { class: 'btn big', onclick: () => startPanel(false) }, '▶ Iniciar trabalho')),
           panel);
       }
+      startTicker();
     }
     await draw();
     return card;
+  }
+
+  // Cartão para activar as notificações no telemóvel (só aparece enquanto não estão activas)
+  async function pushCard() {
+    const P = window.AV_PWA_PUSH;
+    if (!P) return '';
+    const st = await P.status();
+    if (st.on) return '';
+    const box = el('div', { class: 'card push-card' });
+    const MSG = {
+      https: 'As notificações no telemóvel precisam que a plataforma abra com https:// (domínio com certificado). Fale com o administrador.',
+      'ios-install': 'No iPhone: primeiro instale a app — no Safari toque em Partilhar (□↑) › "Adicionar ao ecrã principal" — e abra-a pelo ícone.',
+      unsupported: 'Este browser não suporta notificações. Use o Chrome (Android) ou instale a app no iPhone.',
+      denied: 'As notificações estão bloqueadas para este site. Active-as nas definições do browser/telemóvel (Notificações › AVCREW).',
+    };
+    if (st.blocker) {
+      if (st.blocker === 'unsupported') return '';
+      box.append(el('strong', {}, '🔔 Notificações no telemóvel'), el('p', { class: 'muted' }, MSG[st.blocker]));
+      return box;
+    }
+    const go = el('button', { class: 'btn' }, '🔔 Activar notificações');
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      const r = await P.enable();
+      if (r.ok) { toast('Notificações activas ✔'); api('POST', '/api/push/test'); box.remove(); return; }
+      go.disabled = false;
+      toast(r.message || MSG[r.blocker] || 'Não foi possível activar.');
+    });
+    box.append(el('div', { class: 'push-row' }, el('div', { class: 'grow' }, el('strong', {}, '🔔 Receber avisos no telemóvel'),
+      el('div', { class: 'muted' }, 'Novos serviços, aprovações e o seu ponto a contar as horas.')), go));
+    return box;
   }
 
   // ---------------- Página: Hoje (início, pensado para o telemóvel) ----------------
@@ -223,7 +275,7 @@ window.AV_EXT.push((ctx) => {
     view.append(el('p', { class: 'today-hi' }, `${h < 13 ? 'Bom dia' : h < 20 ? 'Boa tarde' : 'Boa noite'}, ${first}`));
     const svcBox = el('div');
     const expBox = el('div');
-    view.append(await clockCard(() => loadSvc()), expBox,
+    view.append(await pushCard(), await clockCard(() => loadSvc()), expBox,
       el('div', { class: 'quick' },
         el('button', { class: 'quick-btn', onclick: () => expenseQuick(expBox) }, el('span', {}, '🧾'), 'Despesa'),
         el('a', { class: 'quick-btn', href: '#/quilometros' }, el('span', {}, '🚐'), 'Km'),
@@ -943,7 +995,7 @@ window.AV_EXT.push((ctx) => {
     return card;
   }
 
-  window.AV_MONEY = { timeForm, clockCard, costsCard, kmForm, hm, eventMoneyCard, expenseQuick };
+  window.AV_MONEY = { timeForm, clockCard, costsCard, kmForm, hm, eventMoneyCard, expenseQuick, pushCard };
   return [
     [/^hoje$/, todayView],
     [/^horas$/, hoursView],

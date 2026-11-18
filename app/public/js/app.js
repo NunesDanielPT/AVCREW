@@ -54,6 +54,8 @@
   if (!me.ok) return;
   if (me.data.mustChangePassword) { location.href = '/alterar-password'; return; }
   state.me = me.data;
+  // Telemóvel: confirma o registo das notificações deste dispositivo (se já autorizou)
+  if (window.AV_PWA_PUSH) setTimeout(() => window.AV_PWA_PUSH.sync(), 2500);
   const metaRes = await api('GET', '/api/meta');
   state.meta = metaRes.ok ? metaRes.data : { resources: {}, departments: [] };
 
@@ -1291,9 +1293,31 @@
       const r = await api('PUT', '/api/me/prefs/notify_email', { value: { enabled: cb.checked } });
       toast(r.ok ? (cb.checked ? 'Notificações por email ligadas' : 'Notificações por email desligadas') : r.data.message);
     });
+    // Notificações no telemóvel (push)
+    const pushPref = await api('GET', '/api/me/prefs/notify_push');
+    const cbPush = el('input', { type: 'checkbox' });
+    cbPush.checked = !(pushPref.ok && pushPref.data.value && pushPref.data.value.enabled === false);
+    cbPush.addEventListener('change', async () => {
+      const r = await api('PUT', '/api/me/prefs/notify_push', { value: { enabled: cbPush.checked } });
+      toast(r.ok ? (cbPush.checked ? 'Avisos no telemóvel ligados' : 'Avisos no telemóvel desligados (o ponto continua a aparecer)') : r.data.message);
+    });
+    const pushBox = el('div');
+    const P = window.AV_PWA_PUSH;
+    async function drawPush() {
+      if (!P) return;
+      const st = await P.status();
+      const k = await api('GET', '/api/push/key');
+      const devices = k.ok ? k.data.devices : 0;
+      const testBtn = el('button', { class: 'ghost sm', onclick: async () => { const r = await api('POST', '/api/push/test'); toast(r.ok && r.data.sent ? 'Enviada — veja o telemóvel' : 'Nenhum dispositivo recebeu. Active neste dispositivo.'); } }, 'Enviar teste');
+      if (st.on) pushBox.replaceChildren(el('p', {}, '✔ Activas neste dispositivo', devices > 1 ? ` (e em mais ${devices - 1})` : '', '. '), testBtn);
+      else if (window.AV_MONEY) pushBox.replaceChildren(await window.AV_MONEY.pushCard(), devices ? el('p', { class: 'muted' }, `Activas em ${devices} outro(s) dispositivo(s). `, testBtn) : '');
+    }
+    drawPush();
     view.append(el('div', { class: 'card' }, el('h2', {}, 'Notificações'),
       el('label', { class: 'switch' }, cb, 'Receber também por email (pedidos de serviço, ausências, tarefas, validades)'),
-      el('p', { class: 'muted' }, state.me.email ? `Enviadas para ${state.me.email}.` : 'A sua conta não tem email — peça a um responsável para o acrescentar.')));
+      el('p', { class: 'muted' }, state.me.email ? `Enviadas para ${state.me.email}.` : 'A sua conta não tem email — peça a um responsável para o acrescentar.'),
+      el('label', { class: 'switch' }, cbPush, 'Receber avisos no telemóvel (novos serviços, respostas, aprovações)'),
+      pushBox));
 
     // Segurança
     const sessions = sesRes.ok ? sesRes.data.sessions : [];

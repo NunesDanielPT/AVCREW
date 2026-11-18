@@ -55,6 +55,7 @@ window.AV = (() => {
   }
 
   async function logout() {
+    if (window.AV_PWA_PUSH && !isAdminArea) await window.AV_PWA_PUSH.forget();
     await api('POST', apiBase + '/auth/logout');
     location.href = loginPage;
   }
