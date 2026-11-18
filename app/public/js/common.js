@@ -26,6 +26,9 @@ window.AV = (() => {
     let data = {};
     try { data = await r.json(); } catch { /* sem corpo */ }
     if (data.csrfToken) csrf = data.csrfToken;
+    // Garante sempre uma mensagem útil (com o código do erro) quando o servidor não envia texto
+    if (!r.ok && !data.message) data.message = `Erro ${r.status}${data.error ? ' · ' + data.error : ''}. Recarregue a página e tente de novo.`;
+    if (r.status === 403 && data.error === 'CSRF_INVALID') csrf = null;
     if (r.status === 401 && !url.endsWith('/login')) { location.href = loginPage; }
     if (r.status === 403 && data.error === 'PASSWORD_CHANGE_REQUIRED') {
       location.href = isAdminArea ? '/admin/alterar-password' : '/alterar-password';
