@@ -6,6 +6,7 @@ services:
   avcrew-db:
     build: ./db
     image: avcrew-db:latest
+    pull_policy: build
     container_name: avcrew-db
     restart: unless-stopped
     environment:
@@ -36,6 +37,7 @@ services:
   avcrew-app:
     build: ./app
     image: avcrew-app:latest
+    pull_policy: build   # reconstrói a imagem em cada redeploy do Portainer
     container_name: avcrew-app
     restart: unless-stopped
     depends_on:
