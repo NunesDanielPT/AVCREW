@@ -1,16 +1,13 @@
 'use strict';
 const { pool } = require('./db');
 const cfg = require('./config');
-const { hashPassword, generatePassword, validateNewPassword, audit } = require('./security');
+const { hashPassword, generatePassword, validateNewPassword, platformAudit } = require('./security');
 
-// Cria a conta de Super Admin se ainda não existir nenhuma.
-// A password inicial é temporária: o sistema obriga a alterá-la no 1.º login.
+// Cria a conta de Super Admin da plataforma se ainda não existir nenhuma.
 async function ensureSuperadmin() {
-  const [[{ n }]] = await pool.query(
-    "SELECT COUNT(*) AS n FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = 'superadmin'");
+  const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM platform_admins');
   if (n > 0) return;
 
-  const [[role]] = await pool.query("SELECT id FROM roles WHERE code = 'superadmin'");
   let password = cfg.superadmin.password;
   let generated = false;
   if (!password || validateNewPassword(password).length) {
@@ -19,15 +16,14 @@ async function ensureSuperadmin() {
     generated = true;
   }
 
-  const hash = await hashPassword(password);
   await pool.execute(
-    `INSERT INTO users (username, email, full_name, password_hash, role_id, must_change_password)
-     VALUES (?, ?, ?, ?, ?, 1)`,
-    [cfg.superadmin.username, cfg.superadmin.email, cfg.superadmin.fullName, hash, role.id]);
-  await audit(null, 'SUPERADMIN_CREATED', { username: cfg.superadmin.username });
+    'INSERT INTO platform_admins (username, email, full_name, password_hash, must_change_password) VALUES (?, ?, ?, ?, 1)',
+    [cfg.superadmin.username, cfg.superadmin.email, cfg.superadmin.fullName, await hashPassword(password)]);
+  await platformAudit(null, 'SUPERADMIN_CREATED', { username: cfg.superadmin.username });
 
   console.log('============================================================');
   console.log('[avcrew] Conta SUPER ADMIN criada');
+  console.log('[avcrew]   Entrar em: /admin/login');
   console.log(`[avcrew]   Utilizador: ${cfg.superadmin.username}`);
   if (generated) console.log(`[avcrew]   Password temporária: ${password}`);
   else console.log('[avcrew]   Password temporária: a definida em SUPERADMIN_PASSWORD');

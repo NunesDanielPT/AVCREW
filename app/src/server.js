@@ -8,8 +8,11 @@ const helmet = require('helmet');
 const cfg = require('./config');
 const { waitForDb } = require('./db');
 const { ensureSuperadmin } = require('./bootstrap');
-const { csrfProtection, requireAuth, issueCsrfToken } = require('./security');
+const { csrfProtection, issueCsrfToken } = require('./security');
+const { migrateAllTenants } = require('./tenants');
+const { hostTenant, requireTenantAuth, platformHostOnly } = require('./middleware');
 const authRoutes = require('./routes/auth');
+const adminRoutes = require('./routes/admin');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const app = express();
@@ -17,7 +20,6 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', cfg.trustProxy);
 
-// Cabeçalhos de segurança + Content-Security-Policy estrita (sem scripts inline/externos)
 app.use(helmet({
   contentSecurityPolicy: {
     useDefaults: false,
@@ -55,13 +57,15 @@ const store = new MySQLStore({
   schema: { tableName: 'sessions', columnNames: { session_id: 'session_id', expires: 'expires', data: 'data' } },
 });
 
+// O cookie fica preso ao endereço exacto (empresa1.dominio ≠ empresa2.dominio):
+// uma sessão de uma empresa nunca é enviada a outra.
 app.use(session({
   name: 'avcrew_sid',
   secret: cfg.sessionSecret,
   store,
   resave: false,
   saveUninitialized: false,
-  rolling: true, // renova a cada pedido → expira após X min de inactividade
+  rolling: true,
   cookie: {
     httpOnly: true,
     secure: cfg.cookieSecure,
@@ -71,23 +75,26 @@ app.use(session({
   },
 }));
 
-// Limite absoluto de duração da sessão (mesmo com actividade)
 app.use((req, res, next) => {
   const s = req.session;
-  if (s && s.userId && s.createdAt && Date.now() - s.createdAt > cfg.sessionAbsoluteHours * 3600 * 1000) {
+  if (s && s.auth && s.createdAt && Date.now() - s.createdAt > cfg.sessionAbsoluteHours * 3600 * 1000) {
     return s.destroy(() => res.status(401).json({ error: 'SESSION_EXPIRED' }));
   }
   next();
 });
 
+app.use(hostTenant);
+
 // ---- API ----
 app.use('/api', csrfProtection);
 app.use('/api/auth', authRoutes);
-app.get('/api/me', requireAuth, (req, res) => {
+app.use('/api/admin', platformHostOnly, adminRoutes);
+app.get('/api/me', requireTenantAuth, (req, res) => {
   const u = req.user;
   res.json({
     id: u.id, username: u.username, fullName: u.full_name, email: u.email,
     role: { code: u.role_code, name: u.role_name, level: u.role_level },
+    company: { name: req.tenant.name, slug: req.tenant.slug },
     mustChangePassword: !!u.must_change_password,
     csrfToken: issueCsrfToken(req),
   });
@@ -95,20 +102,28 @@ app.get('/api/me', requireAuth, (req, res) => {
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
 
 // ---- Páginas ----
-const page = (file) => (req, res) => res.sendFile(path.join(PUBLIC, file));
-const pageAuthOnly = (file) => (req, res) =>
-  req.session && req.session.userId ? res.sendFile(path.join(PUBLIC, file)) : res.redirect('/login');
+const send = (file) => (req, res) => res.sendFile(path.join(PUBLIC, file));
+const authType = (req) => req.session && req.session.auth && req.session.auth.type;
+const onlyIf = (type, file, loginUrl) => (req, res) =>
+  authType(req) === type ? send(file)(req, res) : res.redirect(loginUrl);
 
-app.get('/', page('index.html')); // página pública de apresentação
-app.get('/login', (req, res) =>
-  req.session && req.session.userId ? res.redirect('/app') : page('login.html')(req, res));
-app.get('/app', pageAuthOnly('app.html'));
-app.get('/alterar-password', pageAuthOnly('change-password.html'));
+// Site público (no subdomínio de uma empresa vai directo para o login)
+app.get('/', (req, res) => (req.hostTenantSlug ? res.redirect('/login') : send('index.html')(req, res)));
+
+// Área de Cliente (empresas)
+app.get('/login', (req, res) => (authType(req) === 'tenant' ? res.redirect('/app') : send('login.html')(req, res)));
+app.get('/app', onlyIf('tenant', 'app.html', '/login'));
+app.get('/alterar-password', onlyIf('tenant', 'change-password.html', '/login'));
+
+// Painel Super Admin
+app.get('/admin/login', platformHostOnly, (req, res) =>
+  (authType(req) === 'platform' ? res.redirect('/admin') : send('admin-login.html')(req, res)));
+app.get('/admin', platformHostOnly, onlyIf('platform', 'admin.html', '/admin/login'));
+app.get('/admin/alterar-password', platformHostOnly, onlyIf('platform', 'change-password.html', '/admin/login'));
+
 app.use('/static', express.static(PUBLIC, { index: false, dotfiles: 'deny', maxAge: '1h' }));
-
 app.use((req, res) => res.status(404).send('Não encontrado'));
 
-// Erros: nunca expor detalhes internos ao cliente
 app.use((err, req, res, next) => {
   console.error('[avcrew] Erro:', err);
   if (res.headersSent) return next(err);
@@ -118,7 +133,9 @@ app.use((err, req, res, next) => {
 (async () => {
   await waitForDb();
   await ensureSuperadmin();
-  app.listen(cfg.port, '0.0.0.0', () => console.log(`[avcrew] A correr na porta ${cfg.port}`));
+  await migrateAllTenants();
+  app.listen(cfg.port, '0.0.0.0', () =>
+    console.log(`[avcrew] A correr na porta ${cfg.port}${cfg.baseDomain ? ` · domínio base ${cfg.baseDomain}` : ''}`));
 })().catch((err) => {
   console.error('[avcrew] Falha no arranque:', err);
   process.exit(1);

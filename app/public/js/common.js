@@ -2,6 +2,9 @@
 // Utilitários partilhados. Nunca usar innerHTML com dados do servidor (evita XSS).
 window.AV = (() => {
   let csrf = null;
+  const isAdminArea = location.pathname.startsWith('/admin');
+  const apiBase = isAdminArea ? '/api/admin' : '/api';
+  const loginPage = isAdminArea ? '/admin/login' : '/login';
 
   async function getCsrf() {
     if (csrf) return csrf;
@@ -23,7 +26,10 @@ window.AV = (() => {
     let data = {};
     try { data = await r.json(); } catch { /* sem corpo */ }
     if (data.csrfToken) csrf = data.csrfToken;
-    if (r.status === 401 && !url.endsWith('/login')) { location.href = '/login'; }
+    if (r.status === 401 && !url.endsWith('/login')) { location.href = loginPage; }
+    if (r.status === 403 && data.error === 'PASSWORD_CHANGE_REQUIRED') {
+      location.href = isAdminArea ? '/admin/alterar-password' : '/alterar-password';
+    }
     return { ok: r.ok, status: r.status, data };
   }
 
@@ -33,10 +39,22 @@ window.AV = (() => {
     el.hidden = !text;
   }
 
-  async function logout() {
-    await api('POST', '/api/auth/logout');
-    location.href = '/login';
+  // Cria um elemento com texto seguro: el('td', {class:'x'}, 'texto')
+  function el(tag, attrs = {}, ...children) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') e.className = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+    for (const c of children) e.append(c instanceof Node ? c : document.createTextNode(String(c ?? '')));
+    return e;
   }
 
-  return { api, showMsg, logout, setCsrf: (t) => { csrf = t; } };
+  async function logout() {
+    await api('POST', apiBase + '/auth/logout');
+    location.href = loginPage;
+  }
+
+  return { api, showMsg, el, logout, apiBase, isAdminArea };
 })();

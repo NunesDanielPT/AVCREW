@@ -1,78 +1,81 @@
 # AVCREW
 
-Plataforma web de organização para empresas de audiovisuais: equipas, eventos, pessoas, clientes, veículos e documentação técnica.
+Plataforma web multi-empresa para empresas de audiovisuais: equipas, eventos, pessoas, clientes, viaturas e documentação técnica.
 
-**Fase 1 (esta versão):** login seguro, perfis de acesso, conta Super Admin, base de dados MySQL protegida, painel inicial.
+## Arquitectura
 
-## Perfis
+```
+                    ┌──────────────── MySQL (rede interna, sem porta exposta) ───────────────┐
+ Super Admin ──▶ /admin ──▶ avcrew_platform   (empresas, Super Admin, sessões, auditoria)    │
+                    │                                                                        │
+ Empresa A ──▶ /login ──▶ avcrew_emp_0001   (utilizador MySQL avc_emp_1 — só vê esta base)   │
+ Empresa B ──▶ /login ──▶ avcrew_emp_0002   (utilizador MySQL avc_emp_2 — só vê esta base)   │
+                    └────────────────────────────────────────────────────────────────────────┘
+```
 
-| Nível | Perfil      | Acesso à plataforma |
-|------:|-------------|---------------------|
-| 100   | Super Admin | Total               |
-| 80    | Admin       | Gestão da empresa   |
-| 60    | Moderação   | Adiciona pessoas/clientes, gere eventos |
-| 50    | Header      | Adiciona pessoas/clientes, chefia de departamento |
-| 20    | Funcionário | Vê os eventos onde está escalado |
-| 10    | Freelancer  | Vê os eventos onde está escalado |
-| —     | Cliente     | **Sem acesso** (é só um registo na base de dados) |
+- **Uma base de dados por empresa**, cada uma com o seu utilizador MySQL. O próprio MySQL impede uma empresa de ler dados de outra.
+- As passwords MySQL das empresas ficam **cifradas (AES-256-GCM)** com a `DATA_ENCRYPTION_KEY`.
+- Três utilizadores MySQL com funções separadas:
+  - `avcrew_app` — só a base da plataforma, sem DROP/ALTER/CREATE
+  - `avcrew_provisioner` — só cria/actualiza/apaga bases `avcrew_emp_*`; não consegue tocar no root
+  - `avc_emp_N` — um por empresa, só SELECT/INSERT/UPDATE/DELETE na sua base (auditoria só INSERT)
+- Alterações ao esquema das empresas ficam em `app/src/tenant-migrations/NNN_*.sql` e são aplicadas a todas as empresas no arranque.
+
+## Endereços
+
+| Endereço | Para quem |
+|---|---|
+| `/` | Site público de apresentação |
+| `/login` | Área de Cliente (utilizadores das empresas) |
+| `/admin/login` | Super Admin (nunca disponível nos subdomínios das empresas) |
+
+**Domínio:** tudo depende só da variável `BASE_DOMAIN`.
+- Vazia → as empresas entram com **código da empresa + utilizador + password**.
+- `BASE_DOMAIN=avcrew.infradanielnunes.online` → cada empresa tem também o seu endereço `https://<codigo>.avcrew.infradanielnunes.online` (o código deixa de ser pedido). Requer DNS wildcard `*.avcrew.infradanielnunes.online` e certificado wildcard (Let's Encrypt com DNS challenge).
+- Mudar de domínio = mudar `BASE_DOMAIN` + DNS/proxy. Sem tocar no código.
+
+## Perfis (dentro de cada empresa)
+
+| Nível | Perfil | |
+|---:|---|---|
+| 80 | Admin | Gestão da empresa (criado pelo Super Admin) |
+| 60 | Moderação | Gere pessoas, clientes, eventos; vê todas as datas |
+| 50 | Header | Chefia de departamento; vê todas as datas |
+| 20 | Funcionário | Vê os eventos onde está escalado |
+| 10 | Freelancer | Vê os eventos onde está escalado |
+| — | Cliente | Sem acesso (só registo) |
+
+O **Super Admin** está acima de tudo, na plataforma: cria, suspende, exporta e apaga empresas.
 
 ## Instalação no Portainer
 
-1. **Criar repositório privado** no GitHub (ex.: `NunesDanielPT/AVCREW`) e enviar esta pasta.
-2. **Gerar 3 segredos** no servidor Ubuntu (um de cada vez):
-   ```bash
-   openssl rand -hex 32
-   ```
-3. Portainer → **Stacks → Add stack → Repository**
-   - Repository URL: `https://github.com/NunesDanielPT/AVCREW`
-   - Authentication: ligar, com um *Personal Access Token* do GitHub (só leitura)
-   - Compose path: `docker-compose.yml`
-4. Em **Environment variables**, adicionar (ver `.env.example`):
-   - `MYSQL_ROOT_PASSWORD`, `APP_DB_PASSWORD`, `SESSION_SECRET` → os segredos gerados
-   - Para o **primeiro teste** em `http://IP-DO-SERVIDOR:8090`: `COOKIE_SECURE=false` e `TRUST_PROXY=0`
-5. **Deploy the stack.**
-6. Abrir **Containers → avcrew-app → Logs** e copiar a password temporária do Super Admin (aparece uma única vez).
-7. Entrar em `http://IP-DO-SERVIDOR:8090` com `daniel.nunes` + essa password → o sistema obriga a definir uma nova.
+1. Gerar 6 segredos (`openssl rand -hex 32`) para: `MYSQL_ROOT_PASSWORD`, `APP_DB_PASSWORD`, `PROVISIONER_DB_PASSWORD`, `SESSION_SECRET`, `DATA_ENCRYPTION_KEY`.
+2. Stacks → Add stack → Repository (`https://github.com/NunesDanielPT/avcrew`, `refs/heads/main`, token de leitura).
+3. Environment variables → Advanced mode → colar as variáveis (ver `.env.example`).
+4. Deploy. Nos logs do `avcrew-app` aparece a password temporária do Super Admin.
+5. Abrir `http://IP:8090/admin/login`.
 
-### Passar para produção (HTTPS — obrigatório antes de dar acesso a outras pessoas)
-- No proxy reverso (ex.: Nginx Proxy Manager, na rede `networkpi`) criar um host com SSL (Let's Encrypt) a apontar para `avcrew-app:3000`.
-- Mudar `COOKIE_SECURE=true`, `TRUST_PROXY=1` e **remover a secção `ports`** do `docker-compose.yml`.
+> Os scripts de `db/init` só correm quando o volume da base está **vazio**. Se mudar a estrutura da plataforma, apague o volume (perde os dados) ou faça migração manual.
 
-## Segurança implementada
+### Produção (HTTPS — obrigatório antes de dar acesso a terceiros)
+Proxy reverso (rede `networkpi`) com SSL para `avcrew-app:3000`, depois `COOKIE_SECURE=true`, `TRUST_PROXY=1` e remover `ports` do compose.
 
-**Base de dados**
-- MySQL numa rede Docker `internal` — sem porta exposta e sem acesso à internet.
-- A app usa um utilizador MySQL com privilégios mínimos (sem DROP/ALTER/CREATE/GRANT).
-- `audit_log` é só de escrita/leitura para a app: ninguém o consegue apagar através da aplicação.
-- Todas as queries com parâmetros (sem SQL injection); `multipleStatements` e `LOCAL INFILE` desligados.
+## Gestão de empresas (Super Admin)
+- **Criar**: cria a base, o utilizador MySQL, o esquema e o Admin da empresa (password temporária mostrada uma vez).
+- **Suspender**: termina as sessões da empresa e bloqueia o acesso; os dados ficam intactos.
+- **Exportar**: descarrega todos os dados da empresa em JSON (sem passwords).
+- **Apagar**: exige o código da empresa + a password do Super Admin; apaga a base e o utilizador MySQL. Irreversível.
 
-**Autenticação**
-- Passwords com **Argon2id** (recomendação OWASP).
-- Bloqueio da conta após 5 tentativas falhadas (15 min) + limite de 10 tentativas por IP.
-- Mensagem de erro genérica e tempo de resposta constante (não revela se o utilizador existe).
-- Password temporária obrigatoriamente alterada no 1.º login; política de 12+ caracteres.
-- Ao alterar a password, todas as outras sessões são terminadas.
-
-**Sessões e browser**
-- Sessão no servidor; cookie `HttpOnly`, `SameSite=Strict`, `Secure` (em HTTPS).
-- Expira após 30 min de inactividade e ao fim de 10 h no máximo.
-- Protecção CSRF com token em todos os pedidos que alteram dados.
-- Content-Security-Policy estrita, HSTS, anti-clickjacking, sem scripts externos.
-- Permissões revalidadas na BD a cada pedido (desactivar alguém tem efeito imediato).
-
-**Contentores**
-- App corre como utilizador sem privilégios, sistema de ficheiros só de leitura, `cap_drop: ALL`, `no-new-privileges`.
-
-## Cópias de segurança (fazer desde o início)
+## Cópias de segurança
 ```bash
-docker exec avcrew-db sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction avcrew' \
+docker exec avcrew-db sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --databases $(mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -Nse "SHOW DATABASES LIKE \"avcrew%\"")' \
   | gzip > /srv/backups/avcrew_$(date +%F).sql.gz
 ```
-Agendar no `crontab` diariamente e guardar uma cópia fora do servidor.
+Guarde também a `DATA_ENCRYPTION_KEY` fora do servidor — sem ela, uma cópia de segurança não volta a funcionar com a app.
 
 ## Próximas fases
-1. Gestão de utilizadores (criar/editar/desactivar) por perfil
-2. Base de dados de pessoas (funcionários, freelancers) e clientes (NIF, contactos — cifrados)
-3. Eventos (nome, ID, local, cliente, datas) e escalas por departamento
-4. Veículos, documentos (projectos, fichas técnicas) com permissões por departamento
-5. Autenticação de dois factores (2FA) para Admin/Super Admin
+1. Calendário como página inicial (mensal/semanal; Moderação e Header vêem todas as datas)
+2. Gestão de utilizadores dentro de cada empresa
+3. Pessoas (funcionários/freelancers) e clientes (NIF e contactos cifrados)
+4. Eventos com ID, escalas por departamento, viaturas, documentos
+5. 2FA para Super Admin e Admins

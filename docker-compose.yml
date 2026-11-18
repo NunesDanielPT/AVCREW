@@ -11,9 +11,10 @@ services:
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?defina MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: avcrew
+      MYSQL_DATABASE: avcrew_platform
       APP_DB_USER: ${APP_DB_USER:-avcrew_app}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?defina APP_DB_PASSWORD}
+      PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?defina PROVISIONER_DB_PASSWORD}
       TZ: UTC
     command:
       - --character-set-server=utf8mb4
@@ -47,10 +48,14 @@ services:
       NODE_ENV: production
       PORT: 3000
       DB_HOST: avcrew-db
-      DB_NAME: avcrew
+      DB_NAME: avcrew_platform
       DB_USER: ${APP_DB_USER:-avcrew_app}
       DB_PASSWORD: ${APP_DB_PASSWORD}
+      PROVISIONER_DB_USER: avcrew_provisioner
+      PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD}
       SESSION_SECRET: ${SESSION_SECRET:?defina SESSION_SECRET}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?defina DATA_ENCRYPTION_KEY}
+      BASE_DOMAIN: ${BASE_DOMAIN:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       TRUST_PROXY: ${TRUST_PROXY:-1}
       SUPERADMIN_USERNAME: ${SUPERADMIN_USERNAME:-daniel.nunes}

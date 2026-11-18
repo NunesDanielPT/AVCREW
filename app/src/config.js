@@ -15,23 +15,39 @@ if (sessionSecret.length < 32) {
   process.exit(1);
 }
 
+const encryptionKey = required('DATA_ENCRYPTION_KEY');
+if (!/^[0-9a-fA-F]{64}$/.test(encryptionKey)) {
+  console.error('[avcrew] DATA_ENCRYPTION_KEY tem de ter exactamente 64 caracteres hexadecimais (use: openssl rand -hex 32)');
+  process.exit(1);
+}
+
+const dbHost = process.env.DB_HOST || 'avcrew-db';
+const dbPort = parseInt(process.env.DB_PORT || '3306', 10);
+
 module.exports = {
   port: parseInt(process.env.PORT || '3000', 10),
-  // Nº de proxies à frente da app (ex.: Nginx Proxy Manager = 1). Necessário para IP real e cookies secure.
   trustProxy: parseInt(process.env.TRUST_PROXY || '0', 10),
-  // true quando a app é servida por HTTPS (obrigatório em produção)
   cookieSecure: (process.env.COOKIE_SECURE || 'true').toLowerCase() === 'true',
+  // Domínio base. Empresas ficam em <codigo>.<BASE_DOMAIN>. Mudar de domínio = mudar só esta variável.
+  baseDomain: (process.env.BASE_DOMAIN || '').trim().toLowerCase().replace(/^\.+|\.+$/g, ''),
   sessionSecret,
+  encryptionKey,
   sessionIdleMinutes: parseInt(process.env.SESSION_IDLE_MINUTES || '30', 10),
   sessionAbsoluteHours: parseInt(process.env.SESSION_ABSOLUTE_HOURS || '10', 10),
   maxFailedAttempts: parseInt(process.env.MAX_FAILED_ATTEMPTS || '5', 10),
   lockMinutes: parseInt(process.env.LOCK_MINUTES || '15', 10),
   db: {
-    host: process.env.DB_HOST || 'avcrew-db',
-    port: parseInt(process.env.DB_PORT || '3306', 10),
+    host: dbHost,
+    port: dbPort,
     user: required('DB_USER'),
     password: required('DB_PASSWORD'),
-    database: process.env.DB_NAME || 'avcrew',
+    database: process.env.DB_NAME || 'avcrew_platform',
+  },
+  provisioner: {
+    host: dbHost,
+    port: dbPort,
+    user: process.env.PROVISIONER_DB_USER || 'avcrew_provisioner',
+    password: required('PROVISIONER_DB_PASSWORD'),
   },
   superadmin: {
     username: (process.env.SUPERADMIN_USERNAME || 'daniel.nunes').trim().toLowerCase(),

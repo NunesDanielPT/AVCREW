@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>AVCREW — Entrar</title>
+  <title>AVCREW — Área de Cliente</title>
   <link rel="stylesheet" href="/static/css/style.css">
   <link rel="stylesheet" href="/static/css/landing.css">
 </head>
@@ -14,11 +14,18 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <h1>AV<span>CREW</span></h1>
     </div>
-    <p class="subtitle">Área de Cliente</p>
+    <p class="subtitle" id="subtitle">Área de Cliente</p>
 
     <form id="login-form" autocomplete="on" novalidate>
+      <div id="company-wrap">
+        <label for="company">Código da empresa</label>
+        <input id="company" name="company" type="text" autocomplete="organization" maxlength="40"
+               autocapitalize="none" spellcheck="false" placeholder="ex.: minhaempresa">
+      </div>
+
       <label for="username">Utilizador</label>
-      <input id="username" name="username" type="text" autocomplete="username" maxlength="64" required autofocus>
+      <input id="username" name="username" type="text" autocomplete="username" maxlength="64"
+             autocapitalize="none" spellcheck="false" required>
 
       <label for="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
@@ -26,7 +33,7 @@
       <div id="msg" class="msg" role="alert" hidden></div>
       <button type="submit" id="submit">Entrar</button>
     </form>
-    <a href="/" class="back">← Voltar ao site</a>
+    <a href="/" class="back" id="back">← Voltar ao site</a>
     <p class="footnote">Acesso restrito a pessoal autorizado. Todas as acções são registadas.</p>
   </main>
   <script src="/static/js/common.js"></script>

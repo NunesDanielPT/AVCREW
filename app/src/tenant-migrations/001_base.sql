@@ -1,45 +1,34 @@
--- =====================================================================
--- AVCREW — Esquema inicial (corre apenas na 1.ª inicialização do MySQL)
--- =====================================================================
-SET NAMES utf8mb4;
+-- Esquema base de cada EMPRESA (corre automaticamente em cada base avcrew_emp_XXXX)
 
--- Perfis de acesso (quanto maior o nível, mais poder)
 CREATE TABLE roles (
-  id          TINYINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  code        VARCHAR(32)  NOT NULL,
-  name        VARCHAR(64)  NOT NULL,
-  level       TINYINT UNSIGNED NOT NULL,
+  id     TINYINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  code   VARCHAR(32) NOT NULL,
+  name   VARCHAR(64) NOT NULL,
+  level  TINYINT UNSIGNED NOT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_roles_code (code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO roles (code, name, level) VALUES
-  ('superadmin',  'Super Admin',  100),
-  ('admin',       'Admin',         80),
-  ('moderador',   'Moderação',     60),
-  ('header',      'Header',        50),
-  ('funcionario', 'Funcionário',   20),
-  ('freelancer',  'Freelancer',    10);
+  ('admin',       'Admin',        80),
+  ('moderador',   'Moderação',    60),
+  ('header',      'Header',       50),
+  ('funcionario', 'Funcionário',  20),
+  ('freelancer',  'Freelancer',   10);
 
--- Departamentos técnicos
 CREATE TABLE departments (
-  id          SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  code        VARCHAR(32) NOT NULL,
-  name        VARCHAR(64) NOT NULL,
-  is_active   TINYINT(1)  NOT NULL DEFAULT 1,
+  id         SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  code       VARCHAR(32) NOT NULL,
+  name       VARCHAR(64) NOT NULL,
+  is_active  TINYINT(1)  NOT NULL DEFAULT 1,
   PRIMARY KEY (id),
   UNIQUE KEY uq_departments_code (code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO departments (code, name) VALUES
-  ('audio',       'Áudio'),
-  ('iluminacao',  'Iluminação'),
-  ('video',       'Vídeo'),
-  ('camaras',     'Câmaras'),
-  ('estruturas',  'Estruturas'),
-  ('motorista',   'Motorista');
+  ('audio', 'Áudio'), ('iluminacao', 'Iluminação'), ('video', 'Vídeo'),
+  ('camaras', 'Câmaras'), ('estruturas', 'Estruturas'), ('motorista', 'Motorista');
 
--- Utilizadores com acesso à plataforma
 CREATE TABLE users (
   id                    INT UNSIGNED NOT NULL AUTO_INCREMENT,
   username              VARCHAR(64)  NOT NULL,
@@ -65,7 +54,6 @@ CREATE TABLE users (
   CONSTRAINT fk_users_created_by FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Departamentos de cada utilizador (N:N)
 CREATE TABLE user_departments (
   user_id        INT UNSIGNED NOT NULL,
   department_id  SMALLINT UNSIGNED NOT NULL,
@@ -74,16 +62,6 @@ CREATE TABLE user_departments (
   CONSTRAINT fk_ud_dept FOREIGN KEY (department_id) REFERENCES departments (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Sessões (guardadas no servidor; o browser só recebe um ID aleatório)
-CREATE TABLE sessions (
-  session_id  VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
-  expires     INT UNSIGNED NOT NULL,
-  data        MEDIUMTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin,
-  PRIMARY KEY (session_id),
-  KEY ix_sessions_expires (expires)
-) ENGINE=InnoDB;
-
--- Registo de auditoria (a app só pode INSERIR e LER — nunca apagar/alterar)
 CREATE TABLE audit_log (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id     INT UNSIGNED NULL,

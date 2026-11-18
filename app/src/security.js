@@ -11,8 +11,7 @@ const verifyPassword = async (hash, pw) => {
   try { return await argon2.verify(hash, pw); } catch { return false; }
 };
 
-// Hash falso usado quando o utilizador não existe, para o tempo de resposta ser igual
-// (impede descobrir que usernames existem).
+// Hash falso para tempo de resposta constante quando o utilizador/empresa não existe
 let dummyHash = null;
 async function getDummyHash() {
   if (!dummyHash) dummyHash = await hashPassword(crypto.randomBytes(16).toString('hex'));
@@ -46,7 +45,7 @@ function generatePassword(len = 20) {
   return chars.join('');
 }
 
-// ---- CSRF (token sincronizado guardado na sessão) ----
+// ---- CSRF ----
 function issueCsrfToken(req) {
   if (!req.session.csrfToken) req.session.csrfToken = crypto.randomBytes(32).toString('hex');
   return req.session.csrfToken;
@@ -58,60 +57,46 @@ function csrfProtection(req, res, next) {
   const expected = req.session && req.session.csrfToken;
   if (!expected || sent.length !== expected.length ||
       !crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(expected))) {
-    return res.status(403).json({ error: 'CSRF_INVALID' });
+    return res.status(403).json({ error: 'CSRF_INVALID', message: 'Sessão inválida. Recarregue a página.' });
   }
   next();
 }
 
 // ---- Auditoria ----
-async function audit(req, action, { userId = null, username = null, details = null } = {}) {
+const clientInfo = (req) => [req ? req.ip : null, req ? String(req.get('user-agent') || '').slice(0, 255) : null];
+
+async function platformAudit(req, action, { adminId = null, username = null, tenantId = null, details = null } = {}) {
   try {
     await pool.execute(
-      'INSERT INTO audit_log (user_id, username, action, ip, user_agent, details) VALUES (?, ?, ?, ?, ?, ?)',
-      [userId, username, action, req ? req.ip : null,
-       req ? String(req.get('user-agent') || '').slice(0, 255) : null,
-       details ? JSON.stringify(details) : null]
-    );
+      'INSERT INTO platform_audit (admin_id, username, tenant_id, action, ip, user_agent, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [adminId, username, tenantId, action, ...clientInfo(req), details ? JSON.stringify(details) : null]);
   } catch (err) {
-    console.error('[avcrew] Falha ao escrever auditoria:', err.code || err.message);
+    console.error('[avcrew] Falha na auditoria da plataforma:', err.code || err.message);
   }
 }
 
-// ---- Autenticação / autorização ----
-async function loadUser(id) {
-  const [rows] = await pool.execute(
-    `SELECT u.id, u.username, u.full_name, u.email, u.is_active, u.must_change_password,
-            r.code AS role_code, r.name AS role_name, r.level AS role_level
-       FROM users u JOIN roles r ON r.id = u.role_id
-      WHERE u.id = ?`, [id]);
-  return rows[0] || null;
-}
-
-// O utilizador é relido da BD a cada pedido: se for desactivado ou mudar de perfil,
-// o efeito é imediato.
-async function requireAuth(req, res, next) {
+async function tenantAudit(tpool, req, action, { userId = null, username = null, details = null } = {}) {
   try {
-    const uid = req.session && req.session.userId;
-    if (!uid) return res.status(401).json({ error: 'UNAUTHENTICATED' });
-    const user = await loadUser(uid);
-    if (!user || !user.is_active) {
-      req.session.destroy(() => {});
-      return res.status(401).json({ error: 'UNAUTHENTICATED' });
-    }
-    req.user = user;
-    const allowedWhilePending = ['/api/auth/change-password', '/api/auth/logout', '/api/me'];
-    if (user.must_change_password && !allowedWhilePending.includes(req.originalUrl.split('?')[0])) {
-      return res.status(403).json({ error: 'PASSWORD_CHANGE_REQUIRED' });
-    }
-    next();
-  } catch (err) { next(err); }
+    await tpool.execute(
+      'INSERT INTO audit_log (user_id, username, action, ip, user_agent, details) VALUES (?, ?, ?, ?, ?, ?)',
+      [userId, username, action, ...clientInfo(req), details ? JSON.stringify(details) : null]);
+  } catch (err) {
+    console.error('[avcrew] Falha na auditoria da empresa:', err.code || err.message);
+  }
 }
 
-// Uso futuro: requireLevel(60) → só moderação para cima
+// Caminhos permitidos enquanto a password temporária não for alterada
+const ALLOWED_PENDING = new Set([
+  '/api/auth/change-password', '/api/auth/logout', '/api/me',
+  '/api/admin/auth/change-password', '/api/admin/auth/logout', '/api/admin/me',
+]);
+const isPendingAllowed = (req) => ALLOWED_PENDING.has(req.originalUrl.split('?')[0]);
+
+// Uso futuro: requireLevel(60) → só Moderação para cima (dentro de uma empresa)
 const requireLevel = (min) => (req, res, next) =>
   req.user && req.user.role_level >= min ? next() : res.status(403).json({ error: 'FORBIDDEN' });
 
 module.exports = {
   hashPassword, verifyPassword, getDummyHash, validateNewPassword, generatePassword,
-  issueCsrfToken, csrfProtection, audit, loadUser, requireAuth, requireLevel,
+  issueCsrfToken, csrfProtection, platformAudit, tenantAudit, isPendingAllowed, requireLevel,
 };
