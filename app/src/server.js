@@ -13,6 +13,8 @@ const { migrateAllTenants } = require('./tenants');
 const { hostTenant, requireTenantAuth, platformHostOnly } = require('./middleware');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
+const dataRoutes = require('./routes/data');
+const userRoutes = require('./routes/users');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const app = express();
@@ -99,6 +101,8 @@ app.get('/api/me', requireTenantAuth, (req, res) => {
     csrfToken: issueCsrfToken(req),
   });
 });
+app.use('/api/users', userRoutes);
+app.use('/api', dataRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
 
 // ---- Páginas ----

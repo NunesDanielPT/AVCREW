@@ -1,43 +1,63 @@
 <!DOCTYPE html>
-<html lang="pt-PT">
+<html lang="pt-PT" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>AVCREW — Painel</title>
-  <link rel="stylesheet" href="/static/css/style.css">
-  <link rel="stylesheet" href="/static/css/admin.css">
+  <title>AVCREW</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/theme.js"></script>
 </head>
-<body class="app">
-  <header class="topbar">
-    <div class="brand small">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <strong>AV<span>CREW</span></strong>
-      <span class="company" id="company-name"></span>
-    </div>
-    <div class="user">
-      <span id="user-name">—</span>
-      <span id="user-role" class="badge">—</span>
-      <a href="/alterar-password" class="link">Password</a>
-      <button id="logout" class="link">Sair</button>
-    </div>
-  </header>
+<body>
+  <div class="shell">
+    <aside class="side" id="side">
+      <div class="side-head">
+        <a href="#/" class="logo"><span class="dot" aria-hidden="true"></span>AV<b>CREW</b></a>
+        <div class="company" id="company-name"></div>
+      </div>
 
-  <div class="layout">
-    <nav class="sidebar" aria-label="Menu principal">
-      <a class="active" href="/app">Painel</a>
-      <span class="soon">Eventos</span>
-      <span class="soon">Pessoas</span>
-      <span class="soon">Clientes</span>
-      <span class="soon">Veículos</span>
-      <span class="soon">Locais</span>
-      <span class="soon" data-min-level="80">Utilizadores</span>
-    </nav>
-    <main class="content">
-      <h2>Bem-vindo, <span id="first-name"></span></h2>
-      <p class="muted">A base da plataforma está pronta. Os módulos de eventos, pessoas, clientes e veículos vêm a seguir.</p>
-    </main>
+      <nav class="nav" id="nav" aria-label="Menu principal">
+        <div class="nav-sec">Geral</div>
+        <a href="#/" data-route="">Painel</a>
+        <span class="soon">Calendário</span>
+        <span class="soon">Os meus serviços</span>
+
+        <div class="nav-sec">Operação</div>
+        <span class="soon">Eventos &amp; serviços</span>
+
+        <div class="nav-sec" data-need="dados">Dados base</div>
+        <a href="#/dados/people" data-route="dados/people" data-res="people">Pessoas</a>
+        <a href="#/dados/clients" data-route="dados/clients" data-res="clients">Clientes</a>
+        <a href="#/dados/locations" data-route="dados/locations" data-res="locations">Locais</a>
+        <a href="#/dados/vehicles" data-route="dados/vehicles" data-res="vehicles">Viaturas</a>
+
+        <div class="nav-sec" data-min-level="50">Equipa</div>
+        <a href="#/utilizadores" data-route="utilizadores" data-min-level="50">Utilizadores &amp; acessos</a>
+      </nav>
+
+      <div class="side-foot">
+        <a href="#/conta" data-route="conta" class="me">
+          <span class="avatar" id="avatar">?</span>
+          <span><b id="user-name">—</b><small id="user-role">—</small></span>
+        </a>
+        <div class="foot-actions">
+          <button id="theme" class="ghost" title="Mudar tema">◐ Tema</button>
+          <button id="logout" class="ghost">Sair</button>
+        </div>
+      </div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+
+    <div class="main">
+      <header class="top">
+        <button class="burger" id="burger" aria-label="Abrir menu">☰</button>
+        <h1 id="page-title">Painel</h1>
+        <div class="top-actions" id="top-actions"></div>
+      </header>
+      <main id="view" class="view" tabindex="-1"></main>
+    </div>
   </div>
+  <div id="toast" class="toast" role="status" hidden></div>
   <script src="/static/js/common.js"></script>
   <script src="/static/js/app.js"></script>
 </body>

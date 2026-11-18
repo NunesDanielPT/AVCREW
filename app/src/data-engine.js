@@ -1,0 +1,284 @@
+'use strict';
+// Motor genérico de dados: valida e grava os recursos definidos em resources.js.
+// Todos os nomes de tabelas/colunas vêm da definição (nunca do pedido) e os valores
+// vão sempre por parâmetros (?) → sem SQL injection.
+const { RESOURCES } = require('./resources');
+const { encrypt, decrypt } = require('./crypto');
+
+const ID_RE = /^[a-z_][a-z0-9_]*$/;
+for (const [key, r] of Object.entries(RESOURCES)) {
+  const names = [r.table, ...r.fields.map((f) => f.name), ...(r.children || []).flatMap((c) => [c.table, c.fk, ...c.fields.map((f) => f.name)])];
+  for (const n of names) if (!ID_RE.test(n)) throw new Error(`Identificador inválido em ${key}: ${n}`);
+}
+
+const PAGE_SIZE = 50;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const TEL_RE = /^[0-9+()\s.-]{6,25}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const colOf = (f) => (f.encrypted ? `${f.name}_enc` : f.name);
+
+function getResource(key) {
+  return Object.prototype.hasOwnProperty.call(RESOURCES, key) ? RESOURCES[key] : null;
+}
+
+// ---------- Validação ----------
+function cleanValue(f, raw, errors) {
+  const label = f.label;
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+    if (f.type === 'boolean') return 0;
+    if (f.required) errors.push(`${label}: obrigatório.`);
+    return null;
+  }
+  switch (f.type) {
+    case 'boolean':
+      return raw === true || raw === 1 || raw === '1' || raw === 'true' ? 1 : 0;
+    case 'number': {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || !Number.isInteger(n)) { errors.push(`${label}: número inválido.`); return null; }
+      if ((f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) {
+        errors.push(`${label}: entre ${f.min} e ${f.max}.`); return null;
+      }
+      return n;
+    }
+    case 'ref': {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n <= 0) { errors.push(`${label}: inválido.`); return null; }
+      return n;
+    }
+    case 'date': {
+      const s = String(raw).trim();
+      const d = new Date(s + 'T00:00:00Z');
+      if (!DATE_RE.test(s) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) {
+        errors.push(`${label}: data inválida.`); return null;
+      }
+      return s;
+    }
+    case 'select': {
+      const s = String(raw);
+      if (!f.options.some(([v]) => v === s)) { errors.push(`${label}: opção inválida.`); return null; }
+      return s;
+    }
+    default: {
+      let s = String(raw).trim();
+      if (f.transform === 'upper') s = s.toUpperCase();
+      if (f.transform === 'iban') s = s.replace(/\s+/g, '').toUpperCase();
+      const max = f.max || (f.type === 'textarea' ? 5000 : 255);
+      if (s.length > max) { errors.push(`${label}: máximo ${max} caracteres.`); return null; }
+      if (f.type === 'email') { s = s.toLowerCase(); if (!EMAIL_RE.test(s)) { errors.push(`${label}: email inválido.`); return null; } }
+      if (f.type === 'tel' && !TEL_RE.test(s)) { errors.push(`${label}: telefone inválido.`); return null; }
+      if (f.pattern && !new RegExp(f.pattern).test(s)) { errors.push(`${label}: formato inválido.`); return null; }
+      return s;
+    }
+  }
+}
+
+async function validate(db, r, body, { partialEncrypted = false } = {}) {
+  const errors = [];
+  const values = {};
+  const multi = {};
+  for (const f of r.fields) {
+    const raw = body[f.name];
+    if (f.type === 'multi') {
+      const arr = Array.isArray(raw) ? raw.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+      multi[f.name] = [...new Set(arr)].slice(0, 100);
+      continue;
+    }
+    // Em edição, um campo cifrado não enviado mantém o valor actual
+    if (f.encrypted && partialEncrypted && raw === undefined) continue;
+    const v = cleanValue(f, raw === undefined && f.default !== undefined ? f.default : raw, errors);
+    values[colOf(f)] = f.encrypted && v !== null ? encrypt(v) : v;
+  }
+
+  // Referências e N:N têm de existir
+  for (const f of r.fields) {
+    if (f.type === 'ref' && values[f.name]) {
+      const target = getResource(f.ref);
+      const [rows] = await db.execute(`SELECT id FROM \`${target.table}\` WHERE id = ?`, [values[f.name]]);
+      if (!rows.length) errors.push(`${f.label}: não encontrado.`);
+    }
+    if (f.type === 'multi' && multi[f.name].length) {
+      const t = f.through;
+      const [rows] = await db.query(`SELECT id FROM \`${t.target}\` WHERE id IN (?)`, [multi[f.name]]);
+      if (rows.length !== multi[f.name].length) errors.push(`${f.label}: valor inválido.`);
+    }
+  }
+
+  const children = {};
+  for (const c of r.children || []) {
+    const list = Array.isArray(body[c.name]) ? body[c.name].slice(0, c.max || 50) : [];
+    children[c.name] = [];
+    list.forEach((item, i) => {
+      if (!item || typeof item !== 'object') return;
+      const errs = [];
+      const row = {};
+      for (const f of c.fields) row[f.name] = cleanValue(f, item[f.name], errs);
+      if (Object.values(row).every((v) => v === null)) return; // linha vazia
+      errs.forEach((e) => errors.push(`${c.label} #${i + 1} — ${e}`));
+      row.sort_order = i;
+      children[c.name].push(row);
+    });
+  }
+
+  return { errors, values, multi, children };
+}
+
+// ---------- Leitura ----------
+async function list(db, r, { q = '', page = 1, filters = {} } = {}) {
+  const cols = ['t.id'];
+  for (const f of r.fields) {
+    if (!f.list || f.encrypted) continue;
+    if (f.type === 'multi') {
+      const t = f.through;
+      cols.push(`(SELECT GROUP_CONCAT(x.\`${t.title}\` ORDER BY x.\`${t.title}\` SEPARATOR ', ')
+                 FROM \`${t.table}\` j JOIN \`${t.target}\` x ON x.id = j.\`${t.rk}\`
+                WHERE j.\`${t.fk}\` = t.id) AS \`${f.name}\``);
+    } else if (f.type === 'ref') {
+      const target = getResource(f.ref);
+      cols.push(`t.\`${f.name}\``);
+      cols.push(`(SELECT ${target.titleSql} FROM \`${target.table}\` WHERE id = t.\`${f.name}\`) AS \`${f.name}__label\``);
+    } else {
+      cols.push(`t.\`${f.name}\``);
+    }
+  }
+
+  const where = [];
+  const params = [];
+  const term = String(q || '').trim().slice(0, 100);
+  if (term) {
+    const sf = r.fields.filter((f) => f.search && !f.encrypted);
+    where.push('(' + sf.map((f) => `t.\`${f.name}\` LIKE ?`).join(' OR ') + ')');
+    sf.forEach(() => params.push(`%${term.replace(/[\\%_]/g, '\\$&')}%`));
+  }
+  for (const f of r.fields) {
+    if (!f.filter || filters[f.name] === undefined || filters[f.name] === '') continue;
+    const v = filters[f.name];
+    if (f.type === 'select' && f.options.some(([o]) => o === v)) { where.push(`t.\`${f.name}\` = ?`); params.push(v); }
+    if (f.type === 'boolean') { where.push(`t.\`${f.name}\` = ?`); params.push(v === '1' ? 1 : 0); }
+    if (f.type === 'multi' && /^\d+$/.test(v)) {
+      const t = f.through;
+      where.push(`EXISTS (SELECT 1 FROM \`${t.table}\` j WHERE j.\`${t.fk}\` = t.id AND j.\`${t.rk}\` = ?)`);
+      params.push(Number(v));
+    }
+  }
+  const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
+  const p = Math.max(1, Math.min(10000, parseInt(page, 10) || 1));
+
+  const [[{ total }]] = await db.query(`SELECT COUNT(*) AS total FROM \`${r.table}\` t ${whereSql}`, params);
+  const [rows] = await db.query(
+    `SELECT ${cols.join(', ')} FROM \`${r.table}\` t ${whereSql} ORDER BY ${r.order.split(',').map((c) => `t.\`${c.trim()}\``).join(', ')}
+     LIMIT ${PAGE_SIZE} OFFSET ${(p - 1) * PAGE_SIZE}`, params);
+  return { rows, total, page: p, pageSize: PAGE_SIZE };
+}
+
+async function get(db, r, id) {
+  const [rows] = await db.execute(`SELECT * FROM \`${r.table}\` WHERE id = ?`, [id]);
+  const row = rows[0];
+  if (!row) return null;
+  const out = { id: row.id, created_at: row.created_at, updated_at: row.updated_at };
+  for (const f of r.fields) {
+    if (f.type === 'multi') {
+      const t = f.through;
+      const [m] = await db.execute(`SELECT \`${t.rk}\` AS id FROM \`${t.table}\` WHERE \`${t.fk}\` = ?`, [id]);
+      out[f.name] = m.map((x) => x.id);
+    } else if (f.encrypted) {
+      const enc = row[colOf(f)];
+      try { out[f.name] = enc ? decrypt(enc) : null; } catch { out[f.name] = null; }
+    } else if (f.type === 'date' && row[f.name] instanceof Date) {
+      out[f.name] = row[f.name].toISOString().slice(0, 10);
+    } else {
+      out[f.name] = row[f.name];
+    }
+  }
+  for (const c of r.children || []) {
+    const [kids] = await db.execute(
+      `SELECT ${c.fields.map((f) => `\`${f.name}\``).join(', ')} FROM \`${c.table}\` WHERE \`${c.fk}\` = ? ORDER BY sort_order, id`, [id]);
+    out[c.name] = kids;
+  }
+  return out;
+}
+
+async function options(db, r) {
+  const [rows] = await db.query(
+    `SELECT id, ${r.titleSql} AS label FROM \`${r.table}\` WHERE is_active = 1 ORDER BY ${r.order.split(',').map((c) => `\`${c.trim()}\``).join(', ')} LIMIT 2000`);
+  return rows;
+}
+
+// ---------- Escrita (numa transacção) ----------
+async function writeRelations(conn, r, id, { multi, children }) {
+  for (const f of r.fields.filter((x) => x.type === 'multi')) {
+    const t = f.through;
+    await conn.execute(`DELETE FROM \`${t.table}\` WHERE \`${t.fk}\` = ?`, [id]);
+    for (const rid of multi[f.name]) {
+      await conn.execute(`INSERT INTO \`${t.table}\` (\`${t.fk}\`, \`${t.rk}\`) VALUES (?, ?)`, [id, rid]);
+    }
+  }
+  for (const c of r.children || []) {
+    await conn.execute(`DELETE FROM \`${c.table}\` WHERE \`${c.fk}\` = ?`, [id]);
+    for (const row of children[c.name]) {
+      const cols = [c.fk, ...c.fields.map((f) => f.name), 'sort_order'];
+      await conn.execute(
+        `INSERT INTO \`${c.table}\` (${cols.map((x) => `\`${x}\``).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+        [id, ...c.fields.map((f) => row[f.name]), row.sort_order]);
+    }
+  }
+}
+
+async function inTransaction(db, fn) {
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const result = await fn(conn);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function create(db, r, data, userId) {
+  return inTransaction(db, async (conn) => {
+    const cols = Object.keys(data.values);
+    const [res] = await conn.execute(
+      `INSERT INTO \`${r.table}\` (${[...cols, 'created_by'].map((c) => `\`${c}\``).join(', ')})
+       VALUES (${[...cols, 'created_by'].map(() => '?').join(', ')})`,
+      [...cols.map((c) => data.values[c]), userId]);
+    await writeRelations(conn, r, res.insertId, data);
+    return res.insertId;
+  });
+}
+
+async function update(db, r, id, data) {
+  return inTransaction(db, async (conn) => {
+    const cols = Object.keys(data.values);
+    if (cols.length) {
+      await conn.execute(
+        `UPDATE \`${r.table}\` SET ${cols.map((c) => `\`${c}\` = ?`).join(', ')} WHERE id = ?`,
+        [...cols.map((c) => data.values[c]), id]);
+    }
+    await writeRelations(conn, r, id, data);
+  });
+}
+
+async function remove(db, r, id) {
+  const [res] = await db.execute(`DELETE FROM \`${r.table}\` WHERE id = ?`, [id]);
+  return res.affectedRows > 0;
+}
+
+// Metadados para o frontend gerar listas e formulários
+function publicMeta(r) {
+  const strip = (f) => {
+    const { through, pattern, transform, ...rest } = f;
+    return rest;
+  };
+  return {
+    label: r.label, singular: r.singular,
+    fields: r.fields.map(strip),
+    children: (r.children || []).map((c) => ({ name: c.name, label: c.label, fields: c.fields.map(strip) })),
+  };
+}
+
+module.exports = { RESOURCES, getResource, validate, list, get, options, create, update, remove, publicMeta };

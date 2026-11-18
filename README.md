@@ -20,6 +20,8 @@ Plataforma web multi-empresa para empresas de audiovisuais: equipas, eventos, pe
   - `avcrew_provisioner` — só cria/actualiza/apaga bases `avcrew_emp_*`; não consegue tocar no root
   - `avc_emp_N` — um por empresa, só SELECT/INSERT/UPDATE/DELETE na sua base (auditoria só INSERT)
 - Alterações ao esquema das empresas ficam em `app/src/tenant-migrations/NNN_*.sql` e são aplicadas a todas as empresas no arranque.
+- Os **Dados base** (pessoas, clientes, locais, viaturas) são definidos em `app/src/resources.js`: a API, as listas e os formulários são gerados a partir daí. Novo campo = migração SQL + uma linha nesse ficheiro.
+- NIF e IBAN das pessoas ficam cifrados na base de dados.
 
 ## Endereços
 
@@ -74,8 +76,8 @@ docker exec avcrew-db sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-
 Guarde também a `DATA_ENCRYPTION_KEY` fora do servidor — sem ela, uma cópia de segurança não volta a funcionar com a app.
 
 ## Próximas fases
-1. Calendário como página inicial (mensal/semanal; Moderação e Header vêem todas as datas)
-2. Gestão de utilizadores dentro de cada empresa
-3. Pessoas (funcionários/freelancers) e clientes (NIF e contactos cifrados)
-4. Eventos com ID, escalas por departamento, viaturas, documentos
+1. ✅ Dados base (pessoas, clientes, locais, viaturas) e gestão de utilizadores da empresa
+2. Eventos & serviços com escalas por departamento
+3. Calendário como página inicial (mensal/semanal/anual/barras; Moderação e Header vêem todas as datas)
+4. Documentos por evento, férias, tarefas, notificações
 5. 2FA para Super Admin e Admins

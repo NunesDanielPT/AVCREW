@@ -1,0 +1,125 @@
+'use strict';
+// Definição dos "Dados base". A API e os formulários são gerados a partir daqui:
+// para acrescentar um campo basta: 1) migração SQL  2) uma linha nesta lista.
+//
+// Tipos: text, textarea, email, tel, date, number, select, boolean, ref (FK), multi (N:N)
+// encrypted: true → guardado cifrado na coluna <nome>_enc (não aparece nas listas)
+
+const COUNTRY = { name: 'country', label: 'País', type: 'text', max: 60, group: 'Morada', default: 'Portugal' };
+const ACTIVE = { name: 'is_active', label: 'Activo', type: 'boolean', default: 1, list: true, filter: true, group: 'Outros' };
+const NOTES = { name: 'notes', label: 'Notas', type: 'textarea', max: 5000, group: 'Outros' };
+
+const RESOURCES = {
+  people: {
+    table: 'people',
+    label: 'Pessoas',
+    singular: 'Pessoa',
+    order: 'last_name, first_name',
+    titleSql: "CONCAT_WS(' ', first_name, last_name)",
+    perms: { view: 50, edit: 50, del: 60 },
+    fields: [
+      { name: 'type', label: 'Tipo', type: 'select', required: true, list: true, filter: true, group: 'Identificação', default: 'funcionario',
+        options: [['funcionario', 'Funcionário'], ['freelancer', 'Freelancer'], ['prestador', 'Prestador de serviços']] },
+      { name: 'first_name', label: 'Nome', type: 'text', required: true, max: 80, list: true, search: true, group: 'Identificação' },
+      { name: 'last_name', label: 'Apelido', type: 'text', max: 80, list: true, search: true, group: 'Identificação' },
+      { name: 'company_name', label: 'Empresa (prestadores)', type: 'text', max: 150, search: true, group: 'Identificação' },
+      { name: 'employee_number', label: 'N.º colaborador', type: 'text', max: 20, search: true, group: 'Identificação' },
+      { name: 'departments', label: 'Departamentos', type: 'multi', list: true, filter: true, group: 'Identificação',
+        through: { table: 'person_departments', fk: 'person_id', rk: 'department_id', target: 'departments', title: 'name' } },
+      { name: 'email', label: 'Email', type: 'email', max: 190, list: true, search: true, group: 'Contactos' },
+      { name: 'phone', label: 'Telemóvel', type: 'tel', list: true, search: true, group: 'Contactos' },
+      { name: 'birth_date', label: 'Data de nascimento', type: 'date', group: 'Contactos' },
+      { name: 'address', label: 'Morada', type: 'text', max: 255, group: 'Morada' },
+      { name: 'postal_code', label: 'Código postal', type: 'text', max: 12, group: 'Morada' },
+      { name: 'city', label: 'Localidade', type: 'text', max: 80, search: true, group: 'Morada' },
+      COUNTRY,
+      { name: 'nif', label: 'NIF', type: 'text', encrypted: true, pattern: '^[0-9A-Za-z]{5,20}$', group: 'Dados fiscais (cifrados)' },
+      { name: 'iban', label: 'IBAN', type: 'text', encrypted: true, transform: 'iban', pattern: '^[A-Z]{2}[0-9A-Z]{13,32}$', group: 'Dados fiscais (cifrados)' },
+      { name: 'emergency_contact', label: 'Contacto de emergência', type: 'text', max: 150, group: 'Emergência' },
+      { name: 'emergency_phone', label: 'Telefone de emergência', type: 'tel', group: 'Emergência' },
+      NOTES,
+      ACTIVE,
+    ],
+  },
+
+  clients: {
+    table: 'clients',
+    label: 'Clientes',
+    singular: 'Cliente',
+    order: 'name',
+    titleSql: 'name',
+    perms: { view: 50, edit: 50, del: 60 },
+    fields: [
+      { name: 'kind', label: 'Tipo', type: 'select', required: true, list: true, filter: true, group: 'Identificação', default: 'empresa',
+        options: [['empresa', 'Empresa'], ['particular', 'Particular']] },
+      { name: 'name', label: 'Nome', type: 'text', required: true, max: 150, list: true, search: true, group: 'Identificação' },
+      { name: 'nif', label: 'NIF', type: 'text', pattern: '^[0-9A-Za-z]{5,20}$', list: true, search: true, group: 'Identificação' },
+      { name: 'email', label: 'Email', type: 'email', max: 190, list: true, search: true, group: 'Contactos' },
+      { name: 'phone', label: 'Telefone', type: 'tel', list: true, group: 'Contactos' },
+      { name: 'website', label: 'Website', type: 'text', max: 190, group: 'Contactos' },
+      { name: 'address', label: 'Morada', type: 'text', max: 255, group: 'Morada' },
+      { name: 'postal_code', label: 'Código postal', type: 'text', max: 12, group: 'Morada' },
+      { name: 'city', label: 'Localidade', type: 'text', max: 80, list: true, search: true, group: 'Morada' },
+      COUNTRY,
+      NOTES,
+      ACTIVE,
+    ],
+    children: [{
+      name: 'contacts', label: 'Pessoas de contacto', table: 'client_contacts', fk: 'client_id', max: 50,
+      fields: [
+        { name: 'name', label: 'Nome', type: 'text', required: true, max: 150 },
+        { name: 'role', label: 'Função', type: 'text', max: 80 },
+        { name: 'email', label: 'Email', type: 'email', max: 190 },
+        { name: 'phone', label: 'Telefone', type: 'tel' },
+      ],
+    }],
+  },
+
+  locations: {
+    table: 'locations',
+    label: 'Locais',
+    singular: 'Local',
+    order: 'name',
+    titleSql: 'name',
+    perms: { view: 50, edit: 50, del: 60 },
+    fields: [
+      { name: 'name', label: 'Nome do local', type: 'text', required: true, max: 150, list: true, search: true, group: 'Identificação' },
+      { name: 'client_id', label: 'Cliente', type: 'ref', ref: 'clients', list: true, group: 'Identificação' },
+      { name: 'address', label: 'Morada', type: 'text', max: 255, search: true, group: 'Morada' },
+      { name: 'postal_code', label: 'Código postal', type: 'text', max: 12, group: 'Morada' },
+      { name: 'city', label: 'Localidade', type: 'text', max: 80, list: true, search: true, group: 'Morada' },
+      COUNTRY,
+      { name: 'contact_name', label: 'Responsável no local', type: 'text', max: 150, list: true, group: 'Contacto no local' },
+      { name: 'contact_phone', label: 'Telefone', type: 'tel', group: 'Contacto no local' },
+      { name: 'access_info', label: 'Acessos, cargas e descargas', type: 'textarea', max: 5000, group: 'Logística' },
+      NOTES,
+      ACTIVE,
+    ],
+  },
+
+  vehicles: {
+    table: 'vehicles',
+    label: 'Viaturas',
+    singular: 'Viatura',
+    order: 'name',
+    titleSql: "CONCAT_WS(' · ', name, plate)",
+    perms: { view: 50, edit: 50, del: 60 },
+    fields: [
+      { name: 'name', label: 'Nome / identificação', type: 'text', required: true, max: 80, list: true, search: true, group: 'Identificação' },
+      { name: 'plate', label: 'Matrícula', type: 'text', max: 15, transform: 'upper', list: true, search: true, unique: true, group: 'Identificação' },
+      { name: 'kind', label: 'Tipo', type: 'select', required: true, list: true, filter: true, group: 'Identificação', default: 'carrinha',
+        options: [['ligeiro', 'Ligeiro'], ['carrinha', 'Carrinha'], ['camiao', 'Camião'], ['reboque', 'Reboque'], ['outro', 'Outro']] },
+      { name: 'brand_model', label: 'Marca / modelo', type: 'text', max: 100, list: true, search: true, group: 'Identificação' },
+      { name: 'seats', label: 'Lugares', type: 'number', min: 1, max: 60, group: 'Capacidade' },
+      { name: 'payload_kg', label: 'Carga útil (kg)', type: 'number', min: 0, max: 60000, group: 'Capacidade' },
+      { name: 'license_required', label: 'Carta necessária', type: 'select', group: 'Capacidade',
+        options: [['B', 'B'], ['C1', 'C1'], ['C', 'C'], ['BE', 'BE'], ['CE', 'CE'], ['outra', 'Outra']] },
+      { name: 'inspection_due', label: 'Inspeção válida até', type: 'date', list: true, group: 'Documentação' },
+      { name: 'insurance_due', label: 'Seguro válido até', type: 'date', group: 'Documentação' },
+      NOTES,
+      ACTIVE,
+    ],
+  },
+};
+
+module.exports = { RESOURCES };
