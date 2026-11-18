@@ -53,6 +53,16 @@
         <button class="burger" id="burger" aria-label="Abrir menu">☰</button>
         <h1 id="page-title">Painel</h1>
         <div class="top-actions" id="top-actions"></div>
+        <div class="bell-wrap">
+          <button class="bell" id="bell" aria-label="Notificações" aria-expanded="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span class="badge-count" id="bell-count" hidden></span>
+          </button>
+          <div class="notif" id="notif" hidden>
+            <div class="notif-head"><strong>Notificações</strong><button class="link-btn" id="notif-all">Marcar todas como lidas</button></div>
+            <div class="notif-list" id="notif-list"></div>
+          </div>
+        </div>
       </header>
       <main id="view" class="view" tabindex="-1"></main>
     </div>

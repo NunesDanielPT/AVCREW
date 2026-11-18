@@ -34,6 +34,20 @@
     return state.optionsCache[res];
   }
 
+  // Lista de sugestões partilhada (ex.: capacidades já usadas na empresa)
+  function ensureDatalist(name) {
+    const id = 'dl-' + name;
+    if (!document.getElementById(id)) {
+      const dl = el('datalist', { id });
+      document.body.append(dl);
+      api('GET', `/api/suggest/${name}`).then(({ ok, data }) => {
+        if (ok) dl.replaceChildren(...data.items.map((v) => el('option', { value: v })));
+      });
+    }
+    return id;
+  }
+  const refreshDatalist = (name) => document.getElementById('dl-' + name)?.remove();
+
   // ---------- Arranque ----------
   const me = await api('GET', '/api/me');
   if (!me.ok) return;
@@ -61,6 +75,40 @@
   const closeMenu = () => { $('side').classList.remove('open'); $('scrim').classList.remove('open'); };
   $('burger').addEventListener('click', () => { $('side').classList.add('open'); $('scrim').classList.add('open'); });
   $('scrim').addEventListener('click', closeMenu);
+
+  // ---------- Notificações ----------
+  async function loadNotifications() {
+    const { ok, data } = await api('GET', '/api/notifications');
+    if (!ok) return;
+    const badge = $('bell-count');
+    badge.hidden = !data.unread;
+    badge.textContent = data.unread > 99 ? '99+' : String(data.unread);
+    const list = $('notif-list');
+    if (!data.items.length) { list.replaceChildren(el('div', { class: 'notif-empty' }, 'Sem notificações.')); return; }
+    list.replaceChildren(...data.items.map((n) => {
+      const b = el('button', { class: 'notif-item' + (n.read_at ? '' : ' unread') },
+        el('strong', {}, n.title), el('small', {}, n.body || ''), el('small', {}, fmtDateTime(n.created_at)));
+      b.addEventListener('click', async () => {
+        if (!n.read_at) await api('POST', '/api/notifications/read', { id: n.id });
+        toggleNotif(false);
+        if (n.link) location.hash = n.link;
+        loadNotifications();
+      });
+      return b;
+    }));
+  }
+  function toggleNotif(open) {
+    const p = $('notif');
+    const show = open ?? p.hidden;
+    p.hidden = !show;
+    $('bell').setAttribute('aria-expanded', String(show));
+  }
+  $('bell').addEventListener('click', (e) => { e.stopPropagation(); toggleNotif(); });
+  $('notif').addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', () => toggleNotif(false));
+  $('notif-all').addEventListener('click', async () => { await api('POST', '/api/notifications/read', {}); loadNotifications(); });
+  loadNotifications();
+  setInterval(loadNotifications, 60000);
 
   // ---------- Router ----------
   const routes = [
@@ -108,6 +156,15 @@
       api('GET', `/api/r/${key}?f_is_active=1`).then(({ ok, data }) => { tile.querySelector('.n').textContent = ok ? data.total : '—'; });
     }
 
+    const alerts = el('div', { class: 'card' }, el('h2', {}, 'Alertas'), el('p', { class: 'muted' }, 'A carregar…'));
+    view.append(alerts);
+    api('GET', '/api/notifications').then(({ ok, data }) => {
+      const unread = ok ? data.items.filter((n) => !n.read_at).slice(0, 6) : [];
+      alerts.replaceChildren(el('h2', {}, 'Alertas'), unread.length
+        ? el('div', { class: 'alert-list' }, ...unread.map((n) => el('a', { href: n.link || '#/' }, el('strong', {}, n.title), el('small', {}, n.body || ''))))
+        : el('p', { class: 'muted' }, 'Sem alertas pendentes. 👍'));
+    });
+
     view.append(el('div', { class: 'card' },
       el('h2', {}, 'A caminho'),
       el('p', { class: 'muted' }, 'Os próximos módulos da plataforma:'),
@@ -121,6 +178,16 @@
   // ================= LISTA GENÉRICA =================
   function cellValue(f, row) {
     const v = row[f.name];
+    if (f.type === 'extra' && f.name === 'skills') {
+      if (!v) return '';
+      const span = el('span', { class: 'skill-col' });
+      String(v).split(' · ').forEach((part, i) => {
+        const m = part.match(/^(.*?)\s*(★*)$/);
+        if (i) span.append(' · ');
+        span.append(m ? m[1] : part, ' ', el('b', {}, m ? m[2] || '☆' : ''));
+      });
+      return span;
+    }
     if (f.type === 'boolean') return el('span', { class: 'pill ' + (v ? 'on' : 'off') }, v ? 'Activo' : 'Inactivo');
     if (f.type === 'select') return (f.options.find(([o]) => o === v) || [, v || ''])[1];
     if (f.type === 'date') {
@@ -142,7 +209,10 @@
     const addBtn = r.canEdit ? el('a', { class: 'btn', href: `#/dados/${key}/novo` }, `+ ${r.singular}`) : '';
     setTitle(r.label, addBtn ? [addBtn] : []);
 
-    const listFields = r.fields.filter((f) => f.list && !f.encrypted);
+    const listFields = [
+      ...r.fields.filter((f) => f.list && !f.encrypted),
+      ...(r.listExtras || []).map((x) => ({ ...x, type: 'extra' })),
+    ];
     const params = { q: '', page: 1, filters: { is_active: '1' } };
 
     const toolbar = el('div', { class: 'toolbar' });
@@ -166,6 +236,18 @@
       toolbar.append(sel);
     }
     search.addEventListener('input', debounce(() => { params.q = search.value; params.page = 1; load(); }, 250));
+
+    // Procurar quem tem uma capacidade (e nível mínimo) — ordena pelos mais qualificados
+    if (r.skillFilter) {
+      const skill = el('input', { type: 'text', placeholder: 'Capacidade (ex.: Editor de imagem)', 'aria-label': 'Capacidade', list: ensureDatalist('skills') });
+      const min = el('select', { 'aria-label': 'Nível mínimo' },
+        el('option', { value: '' }, 'Qualquer nível'),
+        ...[1, 2, 3, 4, 5].map((n) => el('option', { value: String(n) }, `${'★'.repeat(n)} ou mais`)));
+      const apply = debounce(() => { params.filters.skill = skill.value.trim(); params.filters.skill_min = min.value; params.page = 1; load(); }, 250);
+      skill.addEventListener('input', apply);
+      min.addEventListener('change', apply);
+      toolbar.append(el('div', { class: 'skill-search' }, el('span', { class: 'muted' }, '★'), skill, min));
+    }
 
     const box = el('div');
     view.append(toolbar, box);
@@ -235,6 +317,30 @@
         });
         break;
       }
+      case 'rating': {
+        const hidden = el('input', { ...common, type: 'hidden' });
+        const max = f.max || 5;
+        let val = Math.max(0, Math.min(max, Number(value ?? f.default ?? 0) || 0));
+        hidden.value = String(val);
+        const stars = el('div', { class: 'stars', role: 'radiogroup', 'aria-label': f.label });
+        const paint = () => stars.querySelectorAll('[data-v]').forEach((b) => {
+          b.classList.toggle('on', Number(b.dataset.v) <= val);
+          b.setAttribute('aria-checked', String(Number(b.dataset.v) === val));
+        });
+        for (let i = 1; i <= max; i++) {
+          const b = el('button', { type: 'button', 'data-v': String(i), role: 'radio', 'aria-label': `${i} estrela${i > 1 ? 's' : ''}` }, '★');
+          if (disabled) b.disabled = true;
+          b.addEventListener('click', () => { val = val === i ? i - 1 : i; hidden.value = String(val); paint(); });
+          stars.append(b);
+        }
+        if (!disabled) {
+          const clear = el('button', { type: 'button', class: 'clear' }, '0');
+          clear.addEventListener('click', () => { val = 0; hidden.value = '0'; paint(); });
+          stars.append(clear);
+        }
+        paint();
+        return el('div', { class: 'field' }, hidden, el('label', {}, f.label), stars);
+      }
       case 'multi': {
         const chips = el('div', { class: 'chips', id, role: 'group', 'aria-label': f.label });
         const sel = new Set((value || []).map(Number));
@@ -253,6 +359,7 @@
         if (f.type === 'number') { if (f.min !== undefined) input.min = f.min; if (f.max !== undefined) input.max = f.max; }
         input.value = value ?? (f.default ?? '');
         if (f.encrypted) input.autocomplete = 'off';
+        if (f.suggest) { input.setAttribute('list', ensureDatalist(f.suggest)); input.autocomplete = 'off'; }
       }
     }
     if (disabled) input.disabled = true;
@@ -342,6 +449,8 @@
       save.disabled = false;
       if (!ok) { msg.textContent = data.message || 'Não foi possível guardar.'; msg.hidden = false; msg.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
       delete state.optionsCache[key];
+      refreshDatalist('skills');
+      if (key === 'vehicles') setTimeout(loadNotifications, 1500);
       toast(id ? 'Alterações guardadas' : `${r.singular} criado(a)`);
       location.hash = `#/dados/${key}`;
     });

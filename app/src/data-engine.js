@@ -33,6 +33,7 @@ function cleanValue(f, raw, errors) {
   switch (f.type) {
     case 'boolean':
       return raw === true || raw === 1 || raw === '1' || raw === 'true' ? 1 : 0;
+    case 'rating':
     case 'number': {
       const n = Number(raw);
       if (!Number.isFinite(n) || !Number.isInteger(n)) { errors.push(`${label}: número inválido.`); return null; }
@@ -110,10 +111,14 @@ async function validate(db, r, body, { partialEncrypted = false } = {}) {
     children[c.name] = [];
     list.forEach((item, i) => {
       if (!item || typeof item !== 'object') return;
+      const isEmpty = (v) => v === undefined || v === null || String(v).trim() === '';
+      if (c.fields.filter((f) => f.type !== 'rating' && f.type !== 'boolean').every((f) => isEmpty(item[f.name]))) return; // linha vazia
       const errs = [];
       const row = {};
-      for (const f of c.fields) row[f.name] = cleanValue(f, item[f.name], errs);
-      if (Object.values(row).every((v) => v === null)) return; // linha vazia
+      for (const f of c.fields) {
+        const raw = isEmpty(item[f.name]) && f.default !== undefined ? f.default : item[f.name];
+        row[f.name] = cleanValue(f, raw, errs);
+      }
       errs.forEach((e) => errors.push(`${c.label} #${i + 1} — ${e}`));
       row.sort_order = i;
       children[c.name].push(row);
@@ -142,13 +147,36 @@ async function list(db, r, { q = '', page = 1, filters = {} } = {}) {
     }
   }
 
+  for (const x of r.listExtras || []) cols.push(`${x.sql} AS \`${x.name}\``);
+
+  const like = (v) => `%${String(v).replace(/[\\%_]/g, '\\$&')}%`;
   const where = [];
   const params = [];
+  const orderPrefix = [];
+  const orderParams = [];
+  const sk = r.skillFilter;
   const term = String(q || '').trim().slice(0, 100);
   if (term) {
     const sf = r.fields.filter((f) => f.search && !f.encrypted);
-    where.push('(' + sf.map((f) => `t.\`${f.name}\` LIKE ?`).join(' OR ') + ')');
-    sf.forEach(() => params.push(`%${term.replace(/[\\%_]/g, '\\$&')}%`));
+    const ors = sf.map((f) => `t.\`${f.name}\` LIKE ?`);
+    sf.forEach(() => params.push(like(term)));
+    if (sk) {
+      ors.push(`EXISTS (SELECT 1 FROM \`${sk.table}\` s WHERE s.\`${sk.fk}\` = t.id AND s.\`${sk.text}\` LIKE ?)`);
+      params.push(like(term));
+    }
+    where.push('(' + ors.join(' OR ') + ')');
+  }
+  // Pesquisa por capacidade (+ nível mínimo); ordena pelos mais qualificados
+  if (sk && (filters.skill || filters.skill_min)) {
+    const text = String(filters.skill || '').trim().slice(0, 80);
+    const min = Math.max(0, Math.min(5, parseInt(filters.skill_min, 10) || 0));
+    const cond = `s.\`${sk.fk}\` = t.id${text ? ` AND s.\`${sk.text}\` LIKE ?` : ''} AND s.\`${sk.num}\` >= ?`;
+    where.push(`EXISTS (SELECT 1 FROM \`${sk.table}\` s WHERE ${cond})`);
+    if (text) params.push(like(text));
+    params.push(min);
+    orderPrefix.push(`(SELECT MAX(s.\`${sk.num}\`) FROM \`${sk.table}\` s WHERE ${cond}) DESC`);
+    if (text) orderParams.push(like(text));
+    orderParams.push(min);
   }
   for (const f of r.fields) {
     if (!f.filter || filters[f.name] === undefined || filters[f.name] === '') continue;
@@ -165,9 +193,10 @@ async function list(db, r, { q = '', page = 1, filters = {} } = {}) {
   const p = Math.max(1, Math.min(10000, parseInt(page, 10) || 1));
 
   const [[{ total }]] = await db.query(`SELECT COUNT(*) AS total FROM \`${r.table}\` t ${whereSql}`, params);
+  const orderSql = [...orderPrefix, ...r.order.split(',').map((c) => `t.\`${c.trim()}\``)].join(', ');
   const [rows] = await db.query(
-    `SELECT ${cols.join(', ')} FROM \`${r.table}\` t ${whereSql} ORDER BY ${r.order.split(',').map((c) => `t.\`${c.trim()}\``).join(', ')}
-     LIMIT ${PAGE_SIZE} OFFSET ${(p - 1) * PAGE_SIZE}`, params);
+    `SELECT ${cols.join(', ')} FROM \`${r.table}\` t ${whereSql} ORDER BY ${orderSql}
+     LIMIT ${PAGE_SIZE} OFFSET ${(p - 1) * PAGE_SIZE}`, [...params, ...orderParams]);
   return { rows, total, page: p, pageSize: PAGE_SIZE };
 }
 
@@ -276,9 +305,19 @@ function publicMeta(r) {
   };
   return {
     label: r.label, singular: r.singular,
+    listExtras: (r.listExtras || []).map(({ name, label }) => ({ name, label })),
+    skillFilter: !!r.skillFilter,
     fields: r.fields.map(strip),
     children: (r.children || []).map((c) => ({ name: c.name, label: c.label, fields: c.fields.map(strip) })),
   };
 }
 
-module.exports = { RESOURCES, getResource, validate, list, get, options, create, update, remove, publicMeta };
+// Sugestões para campos de texto (ex.: capacidades já usadas na empresa)
+const SUGGEST = { skills: 'SELECT skill AS v, COUNT(*) AS n FROM person_skills GROUP BY skill ORDER BY n DESC, skill LIMIT 300' };
+async function suggest(db, name) {
+  if (!Object.prototype.hasOwnProperty.call(SUGGEST, name)) return null;
+  const [rows] = await db.query(SUGGEST[name]);
+  return rows.map((r) => r.v);
+}
+
+module.exports = { suggest, RESOURCES, getResource, validate, list, get, options, create, update, remove, publicMeta };

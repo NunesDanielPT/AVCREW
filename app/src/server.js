@@ -15,6 +15,8 @@ const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
 const dataRoutes = require('./routes/data');
 const userRoutes = require('./routes/users');
+const notificationRoutes = require('./routes/notifications');
+const { startScheduler } = require('./notifications');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const app = express();
@@ -102,6 +104,7 @@ app.get('/api/me', requireTenantAuth, (req, res) => {
   });
 });
 app.use('/api/users', userRoutes);
+app.use('/api/notifications', notificationRoutes);
 app.use('/api', dataRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
 
@@ -155,6 +158,7 @@ app.use((err, req, res, next) => {
   await waitForDb();
   await ensureSuperadmin();
   await migrateAllTenants();
+  startScheduler();
   app.listen(cfg.port, '0.0.0.0', () =>
     console.log(`[avcrew] A correr na porta ${cfg.port}${cfg.baseDomain ? ` · domínio base ${cfg.baseDomain}` : ''}`));
 })().catch((err) => {

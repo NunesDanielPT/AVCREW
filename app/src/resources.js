@@ -40,6 +40,20 @@ const RESOURCES = {
       NOTES,
       ACTIVE,
     ],
+    // Coluna extra na lista (SQL fixo, definido aqui)
+    listExtras: [{
+      name: 'skills', label: 'Capacidades',
+      sql: "(SELECT GROUP_CONCAT(CONCAT(s.skill, ' ', REPEAT('★', s.rating)) ORDER BY s.rating DESC, s.skill SEPARATOR ' · ') FROM person_skills s WHERE s.person_id = t.id)",
+    }],
+    // Pesquisa por capacidade: ?f_skill=texto&f_skill_min=3
+    skillFilter: { table: 'person_skills', fk: 'person_id', text: 'skill', num: 'rating' },
+    children: [{
+      name: 'skills', label: 'Capacidades', table: 'person_skills', fk: 'person_id', max: 40,
+      fields: [
+        { name: 'skill', label: 'Capacidade', type: 'text', required: true, max: 80, suggest: 'skills' },
+        { name: 'rating', label: 'Nível', type: 'rating', min: 0, max: 5, default: 0 },
+      ],
+    }],
   },
 
   clients: {
@@ -114,8 +128,12 @@ const RESOURCES = {
       { name: 'payload_kg', label: 'Carga útil (kg)', type: 'number', min: 0, max: 60000, group: 'Capacidade' },
       { name: 'license_required', label: 'Carta necessária', type: 'select', group: 'Capacidade',
         options: [['B', 'B'], ['C1', 'C1'], ['C', 'C'], ['BE', 'BE'], ['CE', 'CE'], ['outra', 'Outra']] },
-      { name: 'inspection_due', label: 'Inspeção válida até', type: 'date', list: true, group: 'Documentação' },
-      { name: 'insurance_due', label: 'Seguro válido até', type: 'date', group: 'Documentação' },
+      { name: 'inspection_due', label: 'Inspeção válida até', type: 'date', list: true, expiry: true, group: 'Inspeção' },
+      { name: 'insurer_name', label: 'Seguradora', type: 'text', max: 120, search: true, group: 'Seguro' },
+      { name: 'policy_number', label: 'N.º da apólice', type: 'text', max: 60, search: true, group: 'Seguro' },
+      { name: 'insurer_phone', label: 'Contacto da seguradora (telefone)', type: 'tel', group: 'Seguro' },
+      { name: 'insurer_email', label: 'Contacto da seguradora (email)', type: 'email', max: 190, group: 'Seguro' },
+      { name: 'insurance_due', label: 'Seguro válido até', type: 'date', list: true, expiry: true, group: 'Seguro' },
       NOTES,
       ACTIVE,
     ],
