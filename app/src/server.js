@@ -21,6 +21,8 @@ const settingsRoutes = require('./routes/settings');
 const meRoutes = require('./routes/me');
 const calendarRoutes = require('./routes/calendar');
 const { startScheduler } = require('./notifications');
+const { getLogo, logoVersion, sendLogo } = require('./branding');
+const { getTenantBySlug, getTenantPool } = require('./tenants');
 const { migratePlatform, startPurgeScheduler } = require('./platform');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -58,6 +60,7 @@ app.get('/health', (req, res) => res.json({ ok: true }));
 
 // A fotografia de perfil precisa de um limite maior; o resto da API fica nos 50 KB
 app.use('/api/me/photo', express.json({ limit: '500kb' }));
+app.use('/api/settings/logo', express.json({ limit: '500kb' }));
 app.use(express.json({ limit: '50kb' }));
 
 const store = new MySQLStore({
@@ -100,15 +103,30 @@ app.use(hostTenant);
 app.use('/api', csrfProtection);
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', platformHostOnly, adminRoutes);
-app.get('/api/me', requireTenantAuth, (req, res) => {
+app.get('/api/me', requireTenantAuth, async (req, res) => {
   const u = req.user;
+  const lv = await logoVersion(req.tpool).catch(() => null);
   res.json({
+    logo: lv ? `/api/brand/logo?v=${lv}` : null,
     id: u.id, username: u.username, fullName: u.full_name, email: u.email,
     role: { code: u.role_code, name: u.role_name, level: u.role_level },
     company: { name: req.tenant.name, slug: req.tenant.slug },
     mustChangePassword: !!u.must_change_password,
     csrfToken: issueCsrfToken(req),
   });
+});
+// Logotipo da empresa: para utilizadores com sessão…
+app.get('/api/brand/logo', requireTenantAuth, async (req, res, next) => {
+  try { sendLogo(res, await getLogo(req.tpool)); } catch (err) { next(err); }
+});
+// …e na página de login, quando a empresa é conhecida pelo subdomínio
+app.get('/api/auth/logo', async (req, res, next) => {
+  try {
+    if (!req.hostTenantSlug) return res.status(404).end();
+    const t = await getTenantBySlug(req.hostTenantSlug);
+    if (!t || t.status !== 'active') return res.status(404).end();
+    sendLogo(res, await getLogo(getTenantPool(t)));
+  } catch (err) { next(err); }
 });
 app.use('/api/users', userRoutes);
 app.use('/api/notifications', notificationRoutes);

@@ -58,6 +58,18 @@
   state.meta = metaRes.ok ? metaRes.data : { resources: {}, departments: [] };
 
   $('company-name').textContent = state.me.company.name;
+  // Logotipo da empresa no lugar da marca AVCREW (se existir)
+  function applyBrand(url) {
+    const logo = document.querySelector('.side-head .logo');
+    if (url) {
+      logo.replaceChildren(el('img', { src: url, alt: state.me.company.name, class: 'brand-logo' }));
+      logo.classList.add('has-img');
+    } else {
+      logo.replaceChildren(el('span', { class: 'dot', 'aria-hidden': 'true' }), 'AV', el('b', {}, 'CREW'));
+      logo.classList.remove('has-img');
+    }
+  }
+  applyBrand(state.me.logo);
   $('user-name').textContent = state.me.fullName;
   $('user-role').textContent = state.me.role.name;
   $('avatar').textContent = initials(state.me.fullName);
@@ -999,6 +1011,37 @@
       msg,
       el('div', { class: 'form-actions' }, save, test, el('span', { class: 'spacer' }), reset),
       el('fieldset', {}, el('legend', {}, 'Pré-visualização (com dados de exemplo)'), frame));
+    // Logotipo da empresa
+    const logoBox = el('div', { class: 'logo-preview' });
+    const showLogo = (url) => logoBox.replaceChildren(url ? el('img', { src: url, alt: 'Logotipo' }) : el('span', { class: 'muted' }, 'Sem logotipo — aparece o nome AVCREW.'));
+    showLogo(state.me.logo);
+    const logoIn = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: '' });
+    const upLogo = el('button', { type: 'button', class: 'btn' }, state.me.logo ? 'Mudar logotipo' : 'Carregar logotipo');
+    const rmLogo = el('button', { type: 'button', class: 'danger-btn' }, 'Remover');
+    rmLogo.hidden = !state.me.logo;
+    upLogo.addEventListener('click', () => logoIn.click());
+    logoIn.addEventListener('change', async () => {
+      const file = logoIn.files[0]; logoIn.value = '';
+      if (!file) return;
+      try {
+        const dataUrl = await shrinkLogo(file);
+        const r = await api('POST', '/api/settings/logo', { dataUrl });
+        if (!r.ok) return toast(r.data.message);
+        const url = `/api/brand/logo?v=${Date.now()}`;
+        state.me.logo = url; applyBrand(url); showLogo(url); rmLogo.hidden = false; upLogo.textContent = 'Mudar logotipo'; refresh();
+        toast('Logotipo actualizado');
+      } catch { toast('Não foi possível ler a imagem.'); }
+    });
+    rmLogo.addEventListener('click', async () => {
+      if (!window.confirm('Remover o logotipo da empresa?')) return;
+      await api('DELETE', '/api/settings/logo');
+      state.me.logo = null; applyBrand(null); showLogo(null); rmLogo.hidden = true; upLogo.textContent = 'Carregar logotipo'; refresh();
+    });
+    view.prepend(el('div', { class: 'card brand-card' },
+      el('h2', {}, 'Logotipo da empresa'),
+      el('p', { class: 'muted' }, 'Aparece no menu da plataforma, na página de entrada da empresa e no topo dos emails. Recomendado: PNG com fundo transparente, horizontal. Nos emails mantém-se sempre a assinatura AVCREW no rodapé.'),
+      logoBox, el('div', { class: 'toolbar add-row' }, upLogo, rmLogo, logoIn)));
+
     view.append(form);
     refresh();
 
@@ -1101,6 +1144,28 @@
       el('div', { class: 'toolbar add-row' }, outBtn)));
   }
   const accountView2 = () => { if (location.hash.startsWith('#/conta')) { view.replaceChildren(); accountView(); } };
+
+  // Logotipo: mantém a transparência (PNG), máx. 600×200 px
+  function shrinkLogo(file) {
+    return new Promise((resolve, reject) => {
+      if (file.size > 10 * 1024 * 1024) return reject(new Error('grande'));
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('read'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, 600 / img.width, 200 / img.height);
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/png'));
+        };
+        img.onerror = () => reject(new Error('img'));
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
 
   // Reduz a imagem no browser (máx. N px, JPEG) antes de enviar
   function shrinkImage(file, max) {

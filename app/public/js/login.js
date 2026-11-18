@@ -15,6 +15,11 @@
     hostHasTenant = !!data.hostHasTenant;
     if (data.tenant) {
       document.getElementById('subtitle').textContent = 'Área de Cliente · ' + data.tenant.name;
+      if (data.tenant.logo) {
+        const img = document.createElement('img');
+        img.src = data.tenant.logo; img.alt = data.tenant.name; img.className = 'login-logo';
+        document.querySelector('.brand').replaceChildren(img);
+      }
       document.getElementById('back').hidden = true;
     }
   } catch { /* sem contexto: mostra campo da empresa */ }

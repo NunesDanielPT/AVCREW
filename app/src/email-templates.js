@@ -31,7 +31,7 @@ function sanitizeTemplate(t = {}) {
   };
 }
 
-function renderWelcome(tplIn, vars) {
+function renderWelcome(tplIn, vars, opts = {}) {
   const t = sanitizeTemplate(tplIn);
   const v = Object.fromEntries(Object.entries(vars).map(([k, val]) => [k, String(val ?? '')]));
   const subject = fill(t.subject, v);
@@ -42,9 +42,11 @@ function renderWelcome(tplIn, vars) {
 <body style="margin:0;padding:0;background:#f3f4f6;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:32px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden">
-  <tr><td style="background:#111418;padding:22px 32px">
-    <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${t.accent};vertical-align:middle"></span>
-    <span style="color:#ffffff;font-size:18px;font-weight:800;letter-spacing:1.5px;vertical-align:middle;margin-left:8px">${esc(v.empresa)}</span>
+  <tr><td style="height:4px;background:${t.accent};line-height:4px;font-size:0">&nbsp;</td></tr>
+  <tr><td style="padding:24px 32px 8px">
+    ${opts.logoSrc
+      ? `<img src="${esc(opts.logoSrc)}" alt="${esc(v.empresa)}" style="display:block;max-height:56px;max-width:240px;height:auto;border:0">`
+      : `<span style="font-size:20px;font-weight:800;color:#111827">${esc(v.empresa)}</span>`}
   </td></tr>
   <tr><td style="padding:32px 32px 8px;color:#111827;font-size:15px;line-height:1.6">
     <h1 style="margin:0 0 16px;font-size:21px;color:#111827">${esc(fill(t.heading, v))}</h1>
@@ -62,8 +64,15 @@ function renderWelcome(tplIn, vars) {
     <p style="margin:0 0 14px">${para(fill(t.outro, v))}</p>
     <p style="margin:0;color:#111827;font-weight:600">${esc(fill(t.signature, v))}</p>
   </td></tr>
-  <tr><td style="background:#f9fafb;padding:14px 32px;color:#9ca3af;font-size:12px;border-top:1px solid #e5e7eb">
-    Enviado através da plataforma AVCREW. Não partilhe a sua password com ninguém.
+  <tr><td style="background:#111418;padding:18px 32px;border-radius:0 0 14px 14px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="vertical-align:middle">
+        <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#ff4d2e;vertical-align:middle"></span>
+        <span style="color:#ffffff;font-size:15px;font-weight:800;letter-spacing:1.5px;vertical-align:middle;margin-left:6px">AV<span style="color:#ff4d2e">CREW</span></span>
+        <div style="color:#9ca3af;font-size:12px;margin-top:4px">Gestão de equipas e eventos audiovisuais</div>
+      </td>
+      <td style="vertical-align:middle;text-align:right;color:#6b7280;font-size:11px">Enviado através da plataforma AVCREW.<br>Não partilhe a sua password com ninguém.</td>
+    </tr></table>
   </td></tr>
 </table></td></tr></table></body></html>`;
 
@@ -71,7 +80,8 @@ function renderWelcome(tplIn, vars) {
     fill(t.heading, v), '', fill(t.intro, v), '',
     `Endereço: ${v.link}`, v.codigo ? `Código da empresa: ${v.codigo}` : null,
     `Utilizador: ${v.utilizador}`, `Password temporária: ${v.password}`, '',
-    fill(t.outro, v), '', fill(t.signature, v),
+    fill(t.outro, v), '', fill(t.signature, v), '',
+    '—', 'Enviado através da AVCREW · Gestão de equipas e eventos audiovisuais',
   ].filter((x) => x !== null).join('\n');
 
   return { subject, html, text, replyTo: t.replyTo };

@@ -26,7 +26,7 @@ async function getTransport() {
 
 const enabled = async () => !!(await getSmtp()).host;
 
-async function sendMail({ to, subject, html, text, fromName, replyTo }) {
+async function sendMail({ to, subject, html, text, fromName, replyTo, attachments }) {
   const tr = await getTransport();
   if (!tr) throw Object.assign(new Error('SMTP não configurado'), { code: 'SMTP_DISABLED' });
   const safeName = String(fromName || 'AVCREW').replace(/["<>\r\n]/g, '').slice(0, 80);
@@ -34,6 +34,7 @@ async function sendMail({ to, subject, html, text, fromName, replyTo }) {
     from: `"${safeName}" <${tr.from}>`,
     to, subject: String(subject).replace(/[\r\n]+/g, ' ').slice(0, 200), html, text,
     replyTo: replyTo || undefined,
+    attachments: attachments && attachments.length ? attachments : undefined,
   });
 }
 

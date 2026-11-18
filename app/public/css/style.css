@@ -91,3 +91,4 @@ form button.link { display: block; margin: 14px auto 0; }
   .sidebar .soon::after { content: ""; }
   .user #user-name { display: none; }
 }
+.login-logo { display: block; max-width: 240px; max-height: 70px; object-fit: contain; }

@@ -478,3 +478,9 @@ table.data { width: 100%; border-collapse: collapse; }
 .wp-item p { margin: 2px 0 0; font-size: 13px; }
 .wp-icon { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; font-size: 22px; background: var(--surface-3); flex: none; }
 .empty-state.wide { grid-column: 1 / -1; }
+.logo.has-img { display: block; }
+.brand-logo { display: block; max-width: 100%; max-height: 52px; object-fit: contain; }
+.brand-card { margin-bottom: 16px; }
+.logo-preview { display: grid; place-items: center; min-height: 110px; padding: 16px; border-radius: 12px; border: 1px dashed var(--line);
+  background: repeating-conic-gradient(var(--surface-2) 0% 25%, var(--surface) 0% 50%) 50% / 16px 16px; }
+.logo-preview img { max-width: 100%; max-height: 120px; object-fit: contain; }

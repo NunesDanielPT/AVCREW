@@ -6,6 +6,7 @@ const { DEFAULT_WELCOME, sanitizeTemplate, renderWelcome } = require('../email-t
 const { getWelcomeTemplate, loginInfo, sendAccessEmail } = require('../access-mail');
 const { tenantAudit } = require('../security');
 const { requireTenantAuth } = require('../middleware');
+const { parseLogo, getLogo, sendLogo } = require('../branding');
 
 const router = express.Router();
 router.use(requireTenantAuth);
@@ -35,9 +36,29 @@ router.delete('/welcome-email', ah(async (req, res) => {
   res.json({ ok: true, template: DEFAULT_WELCOME });
 }));
 
+// ---------- Logotipo da empresa ----------
+router.get('/logo', ah(async (req, res) => sendLogo(res, await getLogo(req.tpool))));
+
+router.post('/logo', ah(async (req, res) => {
+  const l = parseLogo(req.body && req.body.dataUrl);
+  if (l.error) return res.status(400).json({ error: 'BAD_IMAGE', message: l.error });
+  await req.tpool.execute(
+    "INSERT INTO settings (k, v, updated_by) VALUES ('logo', ?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v), updated_by = VALUES(updated_by)",
+    [JSON.stringify({ mime: l.mime, b64: l.b64 }), req.user.id]);
+  await tenantAudit(req.tpool, req, 'SETTINGS_LOGO', { userId: req.user.id, username: req.user.username });
+  res.json({ ok: true });
+}));
+
+router.delete('/logo', ah(async (req, res) => {
+  await req.tpool.execute("DELETE FROM settings WHERE k = 'logo'");
+  await tenantAudit(req.tpool, req, 'SETTINGS_LOGO_REMOVED', { userId: req.user.id, username: req.user.username });
+  res.json({ ok: true });
+}));
+
 // Pré-visualização (aberta num iframe da própria plataforma). CSP própria: sem scripts.
 router.get('/welcome-email/preview', ah(async (req, res) => {
-  const m = renderWelcome(await getWelcomeTemplate(req.tpool), await example(req));
+  const logo = await getLogo(req.tpool);
+  const m = renderWelcome(await getWelcomeTemplate(req.tpool), await example(req), { logoSrc: logo ? `data:${logo.mime};base64,${logo.b64}` : null });
   res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'");
   res.set('X-Frame-Options', 'SAMEORIGIN');
   res.set('Cache-Control', 'no-store');

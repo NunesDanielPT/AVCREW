@@ -6,6 +6,7 @@ const { verifyPassword, getDummyHash, issueCsrfToken, tenantAudit } = require('.
 const { attemptLogin, markLoginSuccess, startSession, changePassword, destroySessions } = require('../auth-core');
 const { getTenantBySlug, getTenantPool, normalizeSlug } = require('../tenants');
 const { requireTenantAuth } = require('../middleware');
+const { logoVersion } = require('../branding');
 
 const router = express.Router();
 const FAIL = { error: 'INVALID_CREDENTIALS', message: 'Empresa, utilizador ou password incorrectos.' };
@@ -24,7 +25,10 @@ router.get('/context', async (req, res, next) => {
     let tenant = null;
     if (req.hostTenantSlug) {
       const t = await getTenantBySlug(req.hostTenantSlug);
-      if (t && t.status === 'active') tenant = { name: t.name, slug: t.slug };
+      if (t && t.status === 'active') {
+        const lv = await logoVersion(getTenantPool(t)).catch(() => null);
+        tenant = { name: t.name, slug: t.slug, logo: lv ? `/api/auth/logo?v=${lv}` : null };
+      }
     }
     res.json({ tenant, hostHasTenant: !!req.hostTenantSlug });
   } catch (err) { next(err); }

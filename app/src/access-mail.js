@@ -4,6 +4,7 @@ const cfg = require('./config');
 const mailer = require('./mailer');
 const { DEFAULT_WELCOME, renderWelcome } = require('./email-templates');
 const { getSetting } = require('./platform');
+const { getLogo } = require('./branding');
 
 // Endereço de entrada: subdomínio (BASE_DOMAIN) > endereço público do painel/variável > endereço do pedido
 async function loginInfo(req) {
@@ -23,9 +24,12 @@ async function getWelcomeTemplate(db) {
 async function buildAccessEmail(req, { name, username, password }) {
   const tpl = await getWelcomeTemplate(req.tpool);
   const info = await loginInfo(req);
-  return renderWelcome(tpl, {
+  const logo = await getLogo(req.tpool).catch(() => null);
+  const m = renderWelcome(tpl, {
     nome: name, empresa: req.tenant.name, utilizador: username, password, link: info.link, codigo: info.codigo,
-  });
+  }, { logoSrc: logo ? 'cid:empresa-logo' : null });
+  m.attachments = logo ? [{ filename: `logo.${logo.mime.split('/')[1]}`, content: logo.buffer, contentType: logo.mime, cid: 'empresa-logo' }] : [];
+  return m;
 }
 
 // Envia; devolve { sent: true } ou { sent: false, reason }
@@ -34,7 +38,7 @@ async function sendAccessEmail(req, { to, name, username, password }) {
   if (!to) return { sent: false, reason: 'Este utilizador não tem email.' };
   try {
     const m = await buildAccessEmail(req, { name, username, password });
-    await mailer.sendMail({ to, subject: m.subject, html: m.html, text: m.text, fromName: req.tenant.name, replyTo: m.replyTo });
+    await mailer.sendMail({ to, subject: m.subject, html: m.html, text: m.text, fromName: req.tenant.name, replyTo: m.replyTo, attachments: m.attachments });
     return { sent: true };
   } catch (err) {
     console.error('[avcrew] Falha no envio de email:', err.code || err.message);
