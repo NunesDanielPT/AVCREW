@@ -88,7 +88,7 @@ router.get('/photos/:id', ah(async (req, res) => {
 }));
 
 // ---------- Preferências (ex.: widgets do painel) ----------
-const WIDGET_IDS = ['welcome', 'shortcuts', 'counters', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'declined', 'birthdays', 'alerts', 'tips', 'my_tasks', 'absences', 'instructions'];
+const WIDGET_IDS = ['welcome', 'shortcuts', 'counters', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'declined', 'birthdays', 'alerts', 'tips', 'my_tasks', 'absences', 'instructions', 'clock', 'approvals', 'vacation'];
 const PREFS = {
   dashboard: (v) => {
     if (!v || !Array.isArray(v.widgets)) return null;

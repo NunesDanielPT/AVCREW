@@ -22,6 +22,8 @@ const meRoutes = require('./routes/me');
 const calendarRoutes = require('./routes/calendar');
 const fileRoutes = require('./routes/files');
 const teamRoutes = require('./routes/team');
+const moneyRoutes = require('./routes/money');
+const kmRoutes = require('./routes/km');
 const { startScheduler } = require('./notifications');
 const { getLogo, logoVersion, sendLogo } = require('./branding');
 const { getTenantBySlug, getTenantPool } = require('./tenants');
@@ -43,6 +45,8 @@ app.use(helmet({
       imgSrc: ["'self'", 'data:'],
       fontSrc: ["'self'"],
       connectSrc: ["'self'"],
+      workerSrc: ["'self'"],
+      manifestSrc: ["'self'"],
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"],
       baseUri: ["'self'"],
@@ -137,6 +141,8 @@ app.use('/api', meRoutes);
 app.use('/api', calendarRoutes);
 app.use('/api', fileRoutes);
 app.use('/api', teamRoutes);
+app.use('/api', moneyRoutes);
+app.use('/api', kmRoutes);
 app.use('/api', eventRoutes);
 app.use('/api', dataRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
@@ -176,6 +182,18 @@ app.get('/admin/login', platformHostOnly, (req, res) =>
   (authType(req) === 'platform' ? res.redirect('/admin') : send('admin-login.html')(req, res)));
 app.get('/admin', platformHostOnly, onlyIf('platform', 'admin.html', '/admin/login'));
 app.get('/admin/alterar-password', platformHostOnly, onlyIf('platform', 'change-password.html', '/admin/login'));
+
+// Aplicação instalável (PWA): manifesto, service worker e página sem rede
+const swSource = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('__BUILD__', BUILD);
+app.get('/sw.js', (req, res) => {
+  res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' });
+  res.send(swSource);
+});
+app.get('/manifest.webmanifest', (req, res) => {
+  res.set({ 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.sendFile(path.join(PUBLIC, 'manifest.webmanifest'));
+});
+app.get('/offline.html', send('offline.html'));
 
 // maxAge 0 + ETag: o browser confirma sempre se há versão nova (actualizações aparecem logo)
 app.use('/static', express.static(PUBLIC, { index: false, dotfiles: 'deny', maxAge: 0, etag: true }));

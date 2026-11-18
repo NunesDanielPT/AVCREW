@@ -40,6 +40,17 @@ async function canSee(req, f) {
     // (escalados num serviço "geral" também vêem tudo o que é da equipa)
     return !f.department_id || depts.includes(f.department_id) || depts.includes(null);
   }
+  if (f.scope === 'expense') {
+    if (f.uploaded_by === req.user.id) return true;
+    const [[x]] = await req.tpool.execute(
+      'SELECT 1 AS ok FROM expenses x JOIN people p ON p.id = x.person_id WHERE x.file_id = ? AND p.user_id = ?', [f.id, req.user.id]);
+    return !!x;
+  }
+  if (f.scope === 'invoice') {
+    const [[i]] = await req.tpool.execute(
+      "SELECT 1 AS ok FROM invoices i JOIN people p ON p.id = i.person_id WHERE i.file_id = ? AND p.user_id = ? AND i.status <> 'rascunho'", [f.id, req.user.id]);
+    return !!i;
+  }
   if (f.scope === 'record') {
     const [[c]] = await req.tpool.execute(
       'SELECT 1 AS ok FROM certificates c JOIN people p ON p.id = c.person_id WHERE c.file_id = ? AND p.user_id = ?', [f.id, req.user.id]);
@@ -52,10 +63,12 @@ router.get('/files-meta', (req, res) => res.json({ categories: CATEGORIES, maxMB
 
 // Carregar: corpo binário; metadados na query (?scope=event&scopeId=1&name=rider.pdf&category=rider…)
 router.post('/files', ah(async (req, res) => {
-  if (req.user.role_level < MANAGE) return res.status(403).json({ error: 'FORBIDDEN', message: 'Sem permissão.' });
-  const scope = ['event', 'record', 'instruction'].includes(req.query.scope) ? req.query.scope : null;
+  const scope = ['event', 'record', 'instruction', 'expense', 'invoice'].includes(req.query.scope) ? req.query.scope : null;
   if (!scope) return res.status(400).json({ error: 'VALIDATION', message: 'Destino inválido.' });
-  const scopeId = scope === 'record' ? null : pid(req.query.scopeId);
+  // Recibos de despesas: qualquer utilizador; documentos de faturação: Moderação e Admin; resto: responsáveis
+  const need = scope === 'expense' ? 0 : scope === 'invoice' ? 60 : MANAGE;
+  if (req.user.role_level < need) return res.status(403).json({ error: 'FORBIDDEN', message: 'Sem permissão.' });
+  const scopeId = ['record', 'expense', 'invoice'].includes(scope) ? null : pid(req.query.scopeId);
   if (scope === 'event') {
     const [[e]] = scopeId ? await req.tpool.execute('SELECT id FROM events WHERE id = ?', [scopeId]) : [[]];
     if (!e) return res.status(404).json({ error: 'NOT_FOUND', message: 'Evento não encontrado.' });

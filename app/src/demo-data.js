@@ -230,6 +230,86 @@ async function generate(tp) {
   counts.eventos = eventIds.length;
   counts.escalas = assignCount;
 
+  // Valores por pessoa (horas, dia, km) e horário semanal
+  for (const [i, p] of people.entries()) {
+    const type = PEOPLE[i][2];
+    if (type === 'funcionario') {
+      await tp.execute('UPDATE people SET rate_type = ?, hourly_rate = ?, km_rate = ?, weekly_hours = ? WHERE id = ?', ['hora', 12 + (i % 4) * 2, 0.36, 40, p.id]);
+    } else {
+      await tp.execute('UPDATE people SET rate_type = ?, hourly_rate = ?, daily_rate = ?, km_rate = ? WHERE id = ?',
+        [i % 3 === 0 ? 'dia' : 'hora', 18 + (i % 5) * 3, 180 + (i % 4) * 30, 0.4, p.id]);
+    }
+  }
+  // Férias: um funcionário com dias transitados do ano anterior
+  const firstEmp = people.find((p, i) => PEOPLE[i][2] === 'funcionario');
+  if (firstEmp) await tp.execute('INSERT INTO vacation_allowances (person_id, year, days, carried, note) VALUES (?, ?, NULL, 3, ?)', [firstEmp.id, year, MARK]);
+
+  // Horas registadas nos serviços já passados (aprovadas e algumas por aprovar)
+  const [pastA] = await tp.query(
+    `SELECT a.id, a.person_id, s.event_id, DATE_FORMAT(s.start_at, '%Y-%m-%d %H:%i:00') AS st, DATE_FORMAT(s.end_at, '%Y-%m-%d %H:%i:00') AS en
+       FROM assignments a JOIN services s ON s.id = a.service_id
+      WHERE a.status = 'marcado' AND s.end_at < NOW() AND s.event_id IN (?)`, [eventIds]);
+  let te = 0;
+  for (const [i, a] of pastA.entries()) {
+    const extra = (i % 4) * 15; // alguns ficaram mais tempo
+    await tp.execute(
+      `INSERT INTO time_entries (person_id, kind, assignment_id, event_id, start_at, end_at, break_minutes, note, status, decided_at)
+       VALUES (?, 'servico', ?, ?, ?, DATE_ADD(?, INTERVAL ? MINUTE), ?, ?, ?, ${i % 5 === 0 ? 'NULL' : 'UTC_TIMESTAMP()'})`,
+      [a.person_id, a.id, a.event_id, a.st, a.en, extra, i % 3 === 0 ? 30 : 0, MARK, i % 5 === 0 ? 'registado' : 'aprovado']);
+    te++;
+  }
+  // Ponto dos funcionários nas últimas 3 semanas (dias úteis, sem serviço)
+  const emps = people.filter((p, i) => PEOPLE[i][2] === 'funcionario').slice(0, 6);
+  for (let off = -21; off <= -1; off++) {
+    const wd = new Date(day(off) + 'T12:00:00Z').getUTCDay();
+    if (wd === 0 || wd === 6) continue;
+    for (const [k, p] of emps.entries()) {
+      if ((off + k) % 6 === 0) continue; // nem todos os dias
+      const [[busy]] = await tp.execute('SELECT COUNT(*) AS n FROM time_entries WHERE person_id = ? AND DATE(start_at) = ?', [p.id, day(off)]);
+      if (busy.n) continue;
+      await tp.execute(
+        "INSERT INTO time_entries (person_id, kind, start_at, end_at, break_minutes, note, status, decided_at) VALUES (?, 'ponto', ?, ?, 60, ?, ?, UTC_TIMESTAMP())",
+        [p.id, dt(off, 9, (k * 7) % 30), dt(off, 18, (k * 11) % 45), MARK, off < -3 ? 'aprovado' : 'registado']);
+      te++;
+    }
+  }
+  counts.horas = te;
+
+  // Despesas
+  const EXP = [['combustivel', 78.4, 'Gasóleo carrinha — ida e volta Porto'], ['portagens', 22.6, 'A1 Lisboa–Porto'], ['refeicao', 13.5, 'Almoço em montagem'],
+    ['km', null, 'Deslocação em viatura própria'], ['estacionamento', 9, 'Parque junto ao local'], ['material', 34.9, 'Fita gaffer e pilhas'], ['alojamento', 89, 'Noite no Porto']];
+  let ex = 0;
+  for (const [i, [cat, amount, desc]] of EXP.entries()) {
+    const p = people[(i * 3) % people.length];
+    const km = cat === 'km' ? 120 : null;
+    await tp.execute(
+      'INSERT INTO expenses (person_id, event_id, spent_on, category, description, km, amount, status, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [p.id, eventIds[i % eventIds.length], day(-2 - i * 3), cat, `${desc} ${MARK}`, km, amount === null ? 120 * 0.36 : amount,
+        i % 3 === 0 ? 'pendente' : 'aprovada', i % 3 === 0 ? null : dt(-1, 12)]);
+    ex++;
+  }
+  counts.despesas = ex;
+
+  // Folha de quilómetros: motoristas e técnicos registam o conta-km no fim do dia
+  const drivers = [people[15], people[0], people[6], people[12]].filter(Boolean);
+  let kmN = 0;
+  for (const [vi, vid] of vehIds.slice(0, 4).entries()) {
+    let odo = 48000 + vi * 37000;
+    for (let off = -60; off <= -1; off++) {
+      const wd = new Date(day(off) + 'T12:00:00Z').getUTCDay();
+      if (wd === 0 || (off + vi) % 3 === 0) continue;
+      const dist = 40 + ((off * 37 + vi * 53) % 260 + 260) % 260;
+      const startOdo = odo; odo += dist;
+      const drv = drivers[(vi + Math.abs(off)) % drivers.length];
+      const [[dep]] = await tp.execute('SELECT MIN(department_id) AS id FROM person_departments WHERE person_id = ?', [drv.id]);
+      await tp.execute(
+        'INSERT INTO vehicle_km_logs (vehicle_id, person_id, department_id, event_id, log_date, odometer_start, odometer_end, distance, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [vid, drv.id, dep.id, off % 4 === 0 ? eventIds[Math.abs(off) % eventIds.length] : null, day(off), kmN === 0 || off === -60 ? startOdo : null, odo, dist, MARK]);
+      kmN++;
+    }
+  }
+  counts.quilometros = kmN;
+
   // Tarefas
   const tasks = [
     ['Confirmar rider técnico com o cliente', 'alta', 2, 0], ['Preparar lista de material de áudio', 'normal', 4, 0],
@@ -256,6 +336,8 @@ const pad4 = (n) => String(n).padStart(4, '0');
 async function remove(tp) {
   const out = {};
   const del = async (label, sql) => { const [r] = await tp.execute(sql, [MARK_LIKE]); out[label] = r.affectedRows; };
+  // Documentos de faturação de pessoas de demonstração (não apagam em cascata)
+  await del('faturacao', 'DELETE i FROM invoices i JOIN people p ON p.id = i.person_id WHERE p.notes LIKE ?');
   await del('tarefas', 'DELETE FROM tasks WHERE description LIKE ?');
   await del('instrucoes', 'DELETE FROM instructions WHERE body LIKE ?');
   await del('eventos', 'DELETE FROM events WHERE notes LIKE ?');

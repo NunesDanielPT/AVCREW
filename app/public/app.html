@@ -7,6 +7,15 @@
   <title>AVCREW</title>
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/theme.js"></script>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0d0f12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AVCREW">
+  <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="/static/img/favicon-32.png">
+  <script src="/static/js/pwa.js"></script>
 </head>
 <body>
   <div class="shell">
@@ -21,6 +30,10 @@
         <a href="#/calendario" data-route="calendario">Calendário</a>
         <a href="#/painel" data-route="painel">Painel</a>
         <a href="#/meus-servicos" data-route="meus-servicos">Os meus serviços</a>
+        <a href="#/horas" data-route="horas">Livro de ponto &amp; horas</a>
+        <a href="#/quilometros" data-route="quilometros">Quilómetros</a>
+        <a href="#/despesas" data-route="despesas">Despesas</a>
+        <a href="#/faturacao" data-route="faturacao" data-max-level="59">Os meus pagamentos</a>
 
         <div class="nav-sec" data-min-level="50">Operação</div>
         <a href="#/eventos" data-route="eventos" data-min-level="50">Eventos &amp; serviços</a>
@@ -33,6 +46,9 @@
         <a href="#/dados/certificates" data-route="dados/certificates" data-res="certificates">Certificados &amp; formações</a>
         <a href="#/dados/equipment" data-route="dados/equipment" data-res="equipment">Equipamento</a>
 
+        <div class="nav-sec" data-min-level="60">Finanças</div>
+        <a href="#/faturacao" data-route="faturacao" data-min-level="60">Faturação freelancers</a>
+        <a href="#/estatisticas" data-route="estatisticas" data-min-level="60">Estatísticas</a>
         <div class="nav-sec">Equipa</div>
         <a href="#/ausencias" data-route="ausencias">Férias &amp; ausências</a>
         <a href="#/tarefas" data-route="tarefas">Tarefas</a>
@@ -47,6 +63,7 @@
           <span><b id="user-name">—</b><small id="user-role">—</small></span>
         </a>
         <div class="foot-actions">
+          <button id="install-app" class="ghost" title="Instalar no telemóvel ou computador" hidden>📱 Instalar app</button>
           <button id="theme" class="ghost" title="Mudar tema">◐ Tema</button>
           <button id="logout" class="ghost">Sair</button>
         </div>
@@ -78,6 +95,7 @@
   <script src="/static/js/events.js"></script>
   <script src="/static/js/calendar.js"></script>
   <script src="/static/js/team.js"></script>
+  <script src="/static/js/money.js"></script>
   <script src="/static/js/app.js"></script>
 </body>
 </html>

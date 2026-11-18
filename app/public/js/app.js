@@ -78,6 +78,20 @@
   document.querySelectorAll('[data-res]').forEach((a) => { if (!state.meta.resources[a.dataset.res]) a.remove(); });
   if (!Object.keys(state.meta.resources).length) document.querySelector('[data-need="dados"]')?.remove();
   document.querySelectorAll('[data-min-level]').forEach((n) => { if (state.me.role.level < Number(n.dataset.minLevel)) n.remove(); });
+  // Botão "Instalar app" (Android/iPhone/computador)
+  const instBtn = document.getElementById('install-app');
+  if (instBtn && window.AV_PWA) {
+    const sync = () => { instBtn.hidden = !window.AV_PWA.canInstall(); };
+    document.addEventListener('av-installable', sync); sync();
+    instBtn.addEventListener('click', async () => {
+      const r = await window.AV_PWA.install();
+      if (r === 'ios') window.alert('No iPhone/iPad (Safari): toque em Partilhar (□↑) e depois em "Adicionar ao ecrã principal".');
+      else if (r === 'https') window.alert('Para instalar a aplicação o site tem de abrir com https:// (domínio com certificado). Peça ao administrador para activar o domínio seguro.');
+      else if (r === 'menu') window.alert('Abra o menu do browser (⋮) e escolha "Instalar aplicação" ou "Adicionar ao ecrã principal".');
+      sync();
+    });
+  }
+  document.querySelectorAll('[data-max-level]').forEach((n) => { if (state.me.role.level > Number(n.dataset.maxLevel)) n.remove(); });
 
   $('logout').addEventListener('click', AV.logout);
   $('theme').addEventListener('click', () => {
@@ -136,7 +150,7 @@
     [/^definicoes$/, settingsView],
   ];
   // Módulos extra (events.js, calendar.js) registam as suas rotas aqui
-  const ctx = { el, api, $, view, state, setTitle, toast, errorBox, fmtDate, fmtDateTime, debounce, getOptions, ensureDatalist, initials, loadNotifications };
+  const ctx = { el, api, $, view, state, setTitle, toast, errorBox, fmtDate, fmtDateTime, debounce, getOptions, ensureDatalist, initials, loadNotifications, route };
   for (const ext of window.AV_EXT || []) routes.push(...ext(ctx));
   async function route() {
     const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
@@ -167,6 +181,8 @@
     ['Alertas de viaturas', 'Preencha as validades do seguro e da inspeção: a Moderação e o Admin são avisados um mês antes.'],
     ['Acessos por email', 'Ao dar acesso a alguém pode copiar a mensagem pronta ou enviá-la por email com o texto da empresa.'],
     ['Telemóvel', 'A plataforma funciona no telemóvel: os técnicos podem aceitar serviços e ver a morada do local no terreno.'],
+    ['Livro de ponto', 'No telemóvel, adicione o widget "Livro de ponto" ao painel: um toque para registar a entrada e outro para a saída.'],
+    ['Quilómetros', 'Motoristas: no fim do dia registem os km do conta-quilómetros em Quilómetros — a distância é calculada sozinha.'],
     ['Modo claro/escuro', 'Use o botão "◐ Tema" no menu para alternar entre claro e escuro.'],
   ];
   const isMgr = () => state.me.role.level >= 50;
@@ -259,6 +275,27 @@
       const rows = ok ? data.instructions.filter((i) => !i.my_ack) : [];
       body.append(listBody(rows.map((i) => linkItem('#/instrucoes', i.title, i.department || 'Todos', 'warn')), 'Todas as instruções foram lidas. 👍'));
     } },
+    clock: { title: 'Livro de ponto', icon: '⏱', desc: 'Registar entrada e saída (ponto) e os km da viatura, no telemóvel ou computador.', render: async (body) => {
+      if (!window.AV_MONEY) return;
+      const kmBox = el('div');
+      body.append(await window.AV_MONEY.clockCard(null, kmBox), kmBox, el('p', {}, el('a', { href: '#/horas', class: 'link-btn' }, 'Ver as minhas horas ›')));
+    } },
+    approvals: { title: 'Aprovações', icon: '✔', desc: 'Horas, despesas e férias à espera de aprovação.', manager: true, render: async (body) => {
+      const [t, x, a] = await Promise.all([api('GET', '/api/time?scope=pending'), api('GET', '/api/expenses?scope=pending'), api('GET', '/api/absences?scope=pending')]);
+      const nT = t.ok ? t.data.entries.filter((e) => e.person_id !== t.data.myPersonId).length : 0;
+      const nX = x.ok ? x.data.expenses.filter((e) => e.person_id !== x.data.myPersonId).length : 0;
+      const nA = a.ok ? a.data.absences.filter((e) => e.person_id !== a.data.myPersonId).length : 0;
+      const items = [[nT, 'registo(s) de horas', '#/horas'], [nX, 'despesa(s)', '#/despesas'], [nA, 'pedido(s) de ausência', '#/ausencias']].filter(([n]) => n);
+      body.append(listBody(items.map(([n, l, h]) => linkItem(h, `${n} ${l}`, 'por aprovar', 'warn')), 'Nada por aprovar. 👍'));
+    } },
+    vacation: { title: 'As minhas férias', icon: '🏖', desc: 'Dias de férias disponíveis este ano.', render: async (body) => {
+      const { ok, data } = await api('GET', `/api/vacation?year=${localToday().slice(0, 4)}`);
+      if (!ok || !data.applies) { body.append(el('p', { class: 'muted' }, 'Sem saldo de férias (só para funcionários).')); return; }
+      const b = data.balance;
+      body.append(el('div', { class: 'vac-big' }, el('strong', {}, String(b.available).replace('.', ',')), el('span', {}, 'dias disponíveis')),
+        el('p', { class: 'muted' }, `Direito ${b.total} · gozados ${b.used} · pendentes ${b.pending}`),
+        el('p', {}, el('a', { href: '#/ausencias', class: 'link-btn' }, 'Pedir férias ›')));
+    } },
     tips: { title: 'Já sabia?', icon: '💡', desc: 'Dicas para tirar partido da plataforma.', render: async (body) => {
       let i = Math.floor(Math.random() * TIPS.length);
       const h = el('strong', {}); const p = el('p', { class: 'muted' });
@@ -272,8 +309,8 @@
   const available = () => Object.entries(WIDGETS).filter(([, w]) => !w.manager || isMgr()).map(([id]) => id);
   const defaultLayout = () => ({
     widgets: (isMgr()
-      ? ['welcome', 'shortcuts', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'my_tasks', 'absences', 'declined', 'birthdays', 'alerts', 'tips']
-      : ['welcome', 'my_services', 'my_tasks', 'instructions', 'alerts', 'birthdays', 'tips']).filter((w) => available().includes(w)),
+      ? ['welcome', 'clock', 'shortcuts', 'approvals', 'my_services', 'upcoming_events', 'pending', 'understaffed', 'my_tasks', 'absences', 'declined', 'birthdays', 'alerts', 'tips']
+      : ['welcome', 'clock', 'my_services', 'vacation', 'my_tasks', 'instructions', 'alerts', 'birthdays', 'tips']).filter((w) => available().includes(w)),
     wide: isMgr() ? ['welcome'] : ['welcome'],
   });
 

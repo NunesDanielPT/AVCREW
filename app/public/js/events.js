@@ -272,6 +272,9 @@ window.AV_EXT.push((ctx) => {
       return card;
     }
 
+    // ----- Custos (Moderação e Admin) -----
+    if (window.AV_MONEY && ctx.state.me.role.level >= 60) view.append(window.AV_MONEY.costsCard(id));
+
     // ----- Documentos -----
     const dSection = el('div', { class: 'card' });
     view.append(dSection);
@@ -531,8 +534,21 @@ window.AV_EXT.push((ctx) => {
       load(); ctx.loadNotifications();
     }
 
+    const formBox = el('div');
+    view.insertBefore(formBox, box);
     async function load() {
-      const { ok, data } = await api('GET', `/api/my/services?scope=${scope}&today=${localToday()}`);
+      const [{ ok, data }, hrs] = await Promise.all([api('GET', `/api/my/services?scope=${scope}&today=${localToday()}`), api('GET', '/api/time/by-assignment')]);
+      const H = hrs.ok ? hrs.data.items : {};
+      const hoursLine = (i) => {
+        if (i.status !== 'marcado' || !window.AV_MONEY) return '';
+        const planned = (new Date(i.end_at) - new Date(i.start_at)) / 60000;
+        const h = H[i.id];
+        const started = i.start_at.slice(0, 10) <= localToday();
+        return el('div', { class: 'hours-line' },
+          el('span', { class: 'muted' }, `Planeado ${window.AV_MONEY.hm(planned)}`),
+          h ? el('span', { class: 'pill ' + (h.approved ? 'on' : 'warn') }, `Registado ${window.AV_MONEY.hm(h.minutes)}${h.approved ? ' ✔' : ''}`) : '',
+          started ? el('button', { class: 'link-btn', onclick: () => window.AV_MONEY.timeForm(formBox, null, load, { assignment_id: i.id, start_at: i.start_at, end_at: i.end_at }) }, h ? '+ Mais horas' : '⏱ Registar horas') : '');
+      };
       if (!ok) { box.replaceChildren(errorBox(data.message)); return; }
       if (!data.linked) {
         box.replaceChildren(el('div', { class: 'card empty-state' }, el('h2', {}, 'Conta sem ficha de pessoa'),
@@ -548,7 +564,7 @@ window.AV_EXT.push((ctx) => {
           el('a', { href: `#/eventos/${i.event_id}` }, el('strong', {}, i.event_title)), ' ', el('span', { class: 'muted' }, i.code),
           el('div', {}, `${lbl(m.kinds, i.kind)}${i.service_title ? ' — ' + i.service_title : ''}${i.department ? ' · ' + i.department : ''}${i.role ? ' · ' + i.role : ''}`),
           el('div', { class: 'muted' }, `${fmtRange(i.start_at, i.end_at)}${i.location ? ' · ' + [i.location, i.city].filter(Boolean).join(', ') : ''}`),
-          i.event_status === 'cancelado' ? el('span', { class: 'pill off' }, 'Evento cancelado') : ''),
+          i.event_status === 'cancelado' ? el('span', { class: 'pill off' }, 'Evento cancelado') : '', hoursLine(i)),
         withActions && scope === 'upcoming'
           ? el('div', { class: 'my-actions' },
             el('button', { class: 'btn', onclick: () => respond(i, true) }, 'Aceitar'),

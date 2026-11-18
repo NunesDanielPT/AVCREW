@@ -53,7 +53,7 @@ router.get('/meta', async (req, res, next) => {
     const resources = {};
     for (const [key, r] of Object.entries(E.RESOURCES)) {
       if (!can(req, r, 'view')) continue;
-      resources[key] = { ...E.publicMeta(r), canEdit: can(req, r, 'edit'), canDelete: can(req, r, 'del') };
+      resources[key] = { ...E.publicMeta(r, req.user.role_level), canEdit: can(req, r, 'edit'), canDelete: can(req, r, 'del') };
     }
     const [departments] = await req.tpool.query('SELECT id, code, name FROM departments WHERE is_active = 1 ORDER BY id');
     res.json({ resources, departments });
@@ -78,14 +78,14 @@ router.get('/r/:resource', loadResource('view'), async (req, res, next) => {
   try {
     const filters = {};
     for (const [k, v] of Object.entries(req.query)) if (k.startsWith('f_') && typeof v === 'string') filters[k.slice(2)] = v;
-    res.json(await E.list(req.tpool, req.resource, { q: req.query.q, page: req.query.page, filters }));
+    res.json(await E.list(req.tpool, req.resource, { q: req.query.q, page: req.query.page, filters, level: req.user.role_level }));
   } catch (err) { next(err); }
 });
 
 router.get('/r/:resource/:id', loadResource('view'), async (req, res, next) => {
   try {
     const id = parseId(req, res); if (!id) return;
-    const row = await E.get(req.tpool, req.resource, id);
+    const row = await E.get(req.tpool, req.resource, id, req.user.role_level);
     if (!row) return res.status(404).json({ error: 'NOT_FOUND', message: 'Registo não encontrado.' });
     res.json({ record: row });
   } catch (err) { next(err); }
@@ -101,7 +101,7 @@ router.get('/r/:resource/:id/related', loadResource('view'), async (req, res, ne
 
 router.post('/r/:resource', loadResource('edit'), async (req, res, next) => {
   try {
-    const data = await E.validate(req.tpool, req.resource, req.body || {});
+    const data = await E.validate(req.tpool, req.resource, req.body || {}, { level: req.user.role_level });
     if (data.errors.length) return res.status(400).json({ error: 'VALIDATION', message: data.errors.join(' ') });
     const id = await E.create(req.tpool, req.resource, data, req.user.id);
     await audit(req, 'RECORD_CREATED', id);
@@ -115,7 +115,7 @@ router.put('/r/:resource/:id', loadResource('edit'), async (req, res, next) => {
     const id = parseId(req, res); if (!id) return;
     const exists = await E.get(req.tpool, req.resource, id);
     if (!exists) return res.status(404).json({ error: 'NOT_FOUND', message: 'Registo não encontrado.' });
-    const data = await E.validate(req.tpool, req.resource, req.body || {}, { partialEncrypted: true });
+    const data = await E.validate(req.tpool, req.resource, req.body || {}, { partialEncrypted: true, level: req.user.role_level });
     if (data.errors.length) return res.status(400).json({ error: 'VALIDATION', message: data.errors.join(' ') });
     await E.update(req.tpool, req.resource, id, data);
     await audit(req, 'RECORD_UPDATED', id);

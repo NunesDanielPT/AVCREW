@@ -16,22 +16,46 @@ window.AV_EXT.push((ctx) => {
   };
 
   // ======================= FÉRIAS & AUSÊNCIAS =======================
+  const nDays = (n) => `${String(n).replace('.', ',')} dia${n === 1 ? '' : 's'}`;
+
+  // Cartão com o saldo de férias (o meu, ou de uma pessoa)
+  function balanceCard(b, year) {
+    if (!b) return '';
+    const pct = b.total ? Math.min(100, Math.round(((b.used + b.pending) / b.total) * 100)) : 0;
+    const bar = el('div', { class: 'vac-bar' }, el('span', { class: 'vac-used' }), el('span', { class: 'vac-pend' }));
+    bar.firstChild.style.setProperty('--w', `${b.total ? (b.used / b.total) * 100 : 0}%`);
+    bar.lastChild.style.setProperty('--w', `${b.total ? (b.pending / b.total) * 100 : 0}%`);
+    return el('div', { class: 'card vac-card' },
+      el('div', { class: 'vac-big' }, el('strong', {}, String(b.available).replace('.', ',')), el('span', {}, `dias de férias disponíveis em ${year}`)),
+      bar,
+      el('div', { class: 'vac-legend' },
+        el('span', {}, `Direito: ${nDays(b.entitled)}`), b.carried ? el('span', {}, `Transitados: ${nDays(b.carried)}`) : '',
+        el('span', { class: 'l-used' }, `Gozados/aprovados: ${nDays(b.used)}`), el('span', { class: 'l-pend' }, `Pedidos pendentes: ${nDays(b.pending)}`)),
+      pct >= 100 ? el('p', { class: 'muted' }, 'Já não tem dias de férias disponíveis este ano.') : '');
+  }
+
   async function absencesView() {
-    const newBtn = el('button', { class: 'btn' }, '+ Pedir ausência');
+    const newBtn = el('button', { class: 'btn' }, isMgr() ? '+ Pedir / marcar ausência' : '+ Pedir ausência');
     setTitle('Férias & ausências', [newBtn]);
+    const year = Number(today().slice(0, 4));
+    const balBox = el('div');
     const formBox = el('div');
     const pendingBox = el('div');
     const listBox = el('div');
     let scope = isMgr() ? 'all' : 'mine';
     const tabs = el('div', { class: 'tabs' });
-    if (isMgr()) {
-      for (const [v, t] of [['all', 'Toda a equipa'], ['mine', 'As minhas']]) {
-        const b = el('button', { class: 'tab' + (scope === v ? ' active' : '') }, t);
-        b.addEventListener('click', () => { scope = v; tabs.querySelectorAll('.tab').forEach((x) => x.classList.remove('active')); b.classList.add('active'); load(); });
-        tabs.append(b);
-      }
+    const TABS = isMgr() ? [['all', 'Toda a equipa'], ['mine', 'As minhas'], ['saldos', 'Saldos de férias']] : [];
+    for (const [v, t] of TABS) {
+      const b = el('button', { class: 'tab' + (scope === v ? ' active' : '') }, t);
+      b.addEventListener('click', () => { scope = v; tabs.querySelectorAll('.tab').forEach((x) => x.classList.remove('active')); b.classList.add('active'); load(); });
+      tabs.append(b);
     }
-    view.append(formBox, pendingBox, tabs, listBox);
+    view.append(balBox, formBox, pendingBox, tabs, listBox);
+
+    async function loadMyBalance() {
+      const { ok, data } = await api('GET', `/api/vacation?year=${year}`);
+      balBox.replaceChildren(ok && data.applies ? balanceCard(data.balance, year) : '');
+    }
 
     let KINDS = [];
     newBtn.addEventListener('click', async () => {
@@ -39,27 +63,53 @@ window.AV_EXT.push((ctx) => {
       const person = isMgr() ? sel(people.map((p) => [p.id, p.label]), '', 'Eu próprio') : null;
       const kind = sel(KINDS, 'ferias');
       const start = inp('date', today()); const end = inp('date', today());
-      start.addEventListener('change', () => { if (end.value < start.value) end.value = start.value; });
+      const half = el('input', { type: 'checkbox' });
+      const halfWrap = el('label', { class: 'check' }, half, ' Meio dia');
       const note = inp('text', '', { maxlength: '500', placeholder: 'Opcional' });
+      const info = el('div', { class: 'vac-info' });
       const msg = el('div', { class: 'msg error', hidden: '' });
+      let available = null; let requested = 0;
+      async function refresh() {
+        if (end.value < start.value) end.value = start.value;
+        halfWrap.hidden = start.value !== end.value;
+        if (halfWrap.hidden) half.checked = false;
+        if (kind.value !== 'ferias') { info.replaceChildren(); return; }
+        const pidQ = person && person.value ? `&person=${person.value}` : '';
+        const [c, b] = await Promise.all([
+          api('GET', `/api/vacation/count?from=${start.value}&to=${end.value}${half.checked ? '&half=1' : ''}`),
+          api('GET', `/api/vacation?year=${start.value.slice(0, 4)}${pidQ}`)]);
+        requested = c.ok ? c.data.days : 0;
+        available = b.ok && b.data.applies ? b.data.balance.available : null;
+        const over = available !== null && requested > available;
+        info.replaceChildren(
+          el('span', { class: 'pill ' + (over ? 'off' : 'accent') }, `${nDays(requested)} úteis`),
+          available !== null ? el('span', { class: 'muted' }, ` · disponíveis: ${nDays(available)}${over ? ' — excede o saldo' : ''}`) : el('span', { class: 'muted' }, ' · sem saldo de férias (não é funcionário)'),
+          requested === 0 ? el('div', { class: 'muted' }, 'Esse período só tem fins de semana/feriados.') : '');
+      }
+      for (const x of [start, end, kind, half, person].filter(Boolean)) x.addEventListener('change', refresh);
       const form = el('form', { class: 'card form inline-form', novalidate: '' },
-        el('h3', {}, isMgr() ? 'Registar ausência' : 'Pedir ausência'),
-        el('div', { class: 'grid2' }, person ? field('Pessoa', person) : '', field('Tipo', kind), field('De', start), field('Até', end), field('Nota', note, true)),
-        isMgr() ? el('p', { class: 'muted' }, 'Registada por um responsável para outra pessoa fica logo aprovada. O seu próprio pedido fica a aguardar aprovação.') : '',
+        el('h3', {}, isMgr() ? 'Pedir ou marcar ausência' : 'Pedir ausência'),
+        el('div', { class: 'grid2' }, person ? field('Pessoa', person) : '', field('Tipo', kind), field('De', start), field('Até', end), field('', halfWrap), field('Nota', note, true)),
+        info,
+        isMgr() ? el('p', { class: 'muted' }, 'Marcada por um responsável para outra pessoa (férias, folga…) fica logo aprovada e a pessoa é avisada. O seu próprio pedido fica a aguardar aprovação.') : '',
         msg,
         el('div', { class: 'form-actions' }, el('button', { type: 'submit', class: 'btn' }, 'Guardar'), el('button', { type: 'button', class: 'ghost', onclick: () => formBox.replaceChildren() }, 'Cancelar')));
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const r = await api('POST', '/api/absences', { person_id: person ? person.value || null : null, kind: kind.value, start_date: start.value, end_date: end.value, note: note.value });
-        if (!r.ok) { msg.textContent = r.data.message; msg.hidden = false; return; }
+      async function send(force) {
+        const r = await api('POST', '/api/absences', { person_id: person ? person.value || null : null, kind: kind.value, start_date: start.value, end_date: end.value, half_day: half.checked, note: note.value, force });
+        if (!r.ok) {
+          if (r.data.error === 'VACATION_BALANCE' && r.data.canForce && window.confirm(`${r.data.message}\n\nMarcar mesmo assim (fica com saldo negativo)?`)) return send(true);
+          msg.textContent = r.data.message; msg.hidden = false; return;
+        }
         formBox.replaceChildren();
         if (r.data.conflicts && r.data.conflicts.length) {
           window.alert(`Atenção: já há serviços marcados nesse período:\n${r.data.conflicts.map((c) => `${c.code} · ${c.title} (${c.start})`).join('\n')}`);
         }
         toast(r.data.status === 'aprovado' ? 'Ausência registada' : 'Pedido enviado aos responsáveis');
         load();
-      });
+      }
+      form.addEventListener('submit', (e) => { e.preventDefault(); send(false); });
       formBox.replaceChildren(form);
+      refresh();
     });
 
     const row = (a, canManage, myPid) => {
@@ -79,20 +129,96 @@ window.AV_EXT.push((ctx) => {
       }
       if (['pedido', 'aprovado'].includes(a.status) && (a.person_id === myPid || canManage) && a.end_date >= today()) {
         const c = el('button', { class: 'link-btn' }, 'Cancelar');
-        c.addEventListener('click', async () => { if (!window.confirm('Cancelar esta ausência?')) return; const r = await api('POST', `/api/absences/${a.id}/cancel`); toast(r.ok ? 'Cancelada' : r.data.message); load(); });
+        c.addEventListener('click', async () => { if (!window.confirm('Cancelar esta ausência? Os dias de férias voltam ao saldo.')) return; const r = await api('POST', `/api/absences/${a.id}/cancel`); toast(r.ok ? 'Cancelada' : r.data.message); load(); });
         actions.append(c);
       }
+      const daysTxt = a.half_day ? '½d' : `${a.workdays}d`;
       return el('div', { class: 'my-svc' + (a.status === 'rejeitado' || a.status === 'cancelado' ? ' declined' : '') },
-        el('div', { class: 'my-date abs' }, el('strong', {}, ABS_ICON[a.kind] || '•'), el('span', {}, `${a.days}d`)),
+        el('div', { class: 'my-date abs' }, el('strong', {}, ABS_ICON[a.kind] || '•'), el('span', { title: 'Dias úteis' }, daysTxt)),
         el('div', { class: 'grow' },
           el('strong', {}, `${a.person}`), ' ', el('span', { class: 'muted' }, (KINDS.find(([k]) => k === a.kind) || [, a.kind])[1]),
-          el('div', {}, a.start_date === a.end_date ? fmtD(a.start_date) : `${fmtD(a.start_date)} → ${fmtD(a.end_date)}`),
+          el('div', {}, a.start_date === a.end_date ? `${fmtD(a.start_date)}${a.half_day ? ' (meio dia)' : ''}` : `${fmtD(a.start_date)} → ${fmtD(a.end_date)}`, el('span', { class: 'muted' }, ` · ${a.days} dia(s) seguidos, ${a.half_day ? '0,5' : a.workdays} útil(eis)`)),
           a.note ? el('div', { class: 'muted' }, `“${a.note}”`) : '',
           a.decided_by ? el('div', { class: 'muted' }, `${a.status === 'aprovado' ? 'Aprovado' : 'Decidido'} por ${a.decided_by}${a.decision_note ? ` — “${a.decision_note}”` : ''}`) : ''),
         actions);
     };
 
+    // Quadro de saldos de férias (responsáveis)
+    async function loadBalances(y) {
+      const { ok, data } = await api('GET', `/api/vacation/team?year=${y}`);
+      if (!ok) { listBox.replaceChildren(errorBox(data.message)); return; }
+      const ySel = sel([y - 1, y, y + 1].map((v) => [v, String(v)]), y);
+      ySel.addEventListener('change', () => loadBalances(Number(ySel.value)));
+      const tbody = el('tbody');
+      for (const r of data.rows) {
+        const tr = el('tr', {},
+          el('td', {}, r.name, r.active ? '' : el('span', { class: 'muted' }, ' (inactivo)')),
+          el('td', {}, String(r.entitled).replace('.', ','), r.custom ? el('span', { class: 'muted', title: 'Ajustado para este ano' }, ' *') : ''),
+          el('td', {}, String(r.carried).replace('.', ',')),
+          el('td', {}, String(r.used).replace('.', ',')),
+          el('td', {}, r.pending ? el('span', { class: 'pill warn' }, String(r.pending).replace('.', ',')) : '0'),
+          el('td', {}, el('strong', { class: r.available < 0 ? 'neg' : '' }, String(r.available).replace('.', ','))),
+          el('td', {}, data.canEdit ? el('button', { class: 'link-btn', onclick: () => editAllowance(r, y) }, 'Ajustar') : ''));
+        tbody.append(tr);
+      }
+      const cfgBox = el('div');
+      listBox.replaceChildren(
+        el('div', { class: 'card' },
+          el('div', { class: 'toolbar' }, el('h2', { class: 'grow' }, 'Saldos de férias'), ySel,
+            data.canConfig ? el('button', { class: 'ghost', onclick: () => editConfig(cfgBox, data.config, () => loadBalances(y)) }, 'Regras da empresa') : ''),
+          cfgBox,
+          el('p', { class: 'muted' }, `Contagem em dias úteis (sem fins de semana nem feriados). Regra base: ${nDays(data.config.default_days)} por ano${data.config.carnaval ? ' · Carnaval é feriado' : ''}${data.config.municipal ? ` · feriado municipal ${data.config.municipal.slice(3)}/${data.config.municipal.slice(0, 2)}` : ''}. Só funcionários têm saldo.`),
+          data.rows.length ? el('div', { class: 'table-scroll' }, el('table', { class: 'data static' },
+            el('thead', {}, el('tr', {}, ...['Pessoa', 'Direito', 'Transitados', 'Gozados', 'Pendentes', 'Disponíveis', ''].map((h) => el('th', {}, h)))), tbody))
+            : el('p', { class: 'muted' }, 'Sem funcionários registados.')));
+    }
+
+    function editAllowance(r, y) {
+      const days = inp('number', r.custom ? r.entitled : '', { min: '0', max: '60', step: '0.5', placeholder: `${r.entitled} (regra)` });
+      const carried = inp('number', r.carried || '', { min: '0', max: '60', step: '0.5', placeholder: '0' });
+      const note = inp('text', r.note || '', { maxlength: '300', placeholder: 'Ex.: 1.º ano de contrato, dias por antiguidade…' });
+      const msg = el('div', { class: 'msg error', hidden: '' });
+      const form = el('form', { class: 'card form inline-form', novalidate: '' },
+        el('h3', {}, `Férias ${y} — ${r.name}`),
+        el('div', { class: 'grid2' }, field('Dias de férias neste ano (vazio = regra)', days), field('Dias transitados do ano anterior', carried), field('Nota', note, true)),
+        el('p', { class: 'muted' }, 'No ano de admissão a lei prevê 2 dias úteis por cada mês completo de contrato (até 20), gozáveis após 6 meses.'),
+        msg,
+        el('div', { class: 'form-actions' }, el('button', { type: 'submit', class: 'btn' }, 'Guardar'), el('button', { type: 'button', class: 'ghost', onclick: () => formBox.replaceChildren() }, 'Cancelar')));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const res = await api('PUT', '/api/vacation/allowance', { person_id: r.person_id, year: y, days: days.value, carried: carried.value, note: note.value });
+        if (!res.ok) { msg.textContent = res.data.message; msg.hidden = false; return; }
+        formBox.replaceChildren(); toast('Saldo actualizado'); loadBalances(y);
+      });
+      formBox.replaceChildren(form);
+      formBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function editConfig(box, cfg, done) {
+      const def = inp('number', cfg.default_days, { min: '0', max: '60', step: '0.5' });
+      const carn = el('input', { type: 'checkbox' }); carn.checked = !!cfg.carnaval;
+      const mun = inp('text', cfg.municipal ? `${cfg.municipal.slice(3)}/${cfg.municipal.slice(0, 2)}` : '', { placeholder: 'DD/MM, ex.: 13/06', maxlength: '5' });
+      const munName = inp('text', cfg.municipal_name || '', { maxlength: '60', placeholder: 'Ex.: Santo António (Lisboa)' });
+      const msg = el('div', { class: 'msg error', hidden: '' });
+      const form = el('form', { class: 'inline-form', novalidate: '' },
+        el('div', { class: 'grid2' }, field('Dias de férias por ano (por omissão)', def), field('', el('label', { class: 'check' }, carn, ' Carnaval é dia de folga')),
+          field('Feriado municipal', mun), field('Nome do feriado municipal', munName)),
+        msg,
+        el('div', { class: 'form-actions' }, el('button', { type: 'submit', class: 'btn' }, 'Guardar regras'), el('button', { type: 'button', class: 'ghost', onclick: () => box.replaceChildren() }, 'Fechar')));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const m = /^(\d{1,2})\/(\d{1,2})$/.exec(mun.value.trim());
+        const municipal = m ? `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : (mun.value.trim() ? 'x' : '');
+        const r = await api('PUT', '/api/vacation/settings', { default_days: def.value, carnaval: carn.checked, municipal, municipal_name: munName.value });
+        if (!r.ok) { msg.textContent = r.data.message; msg.hidden = false; return; }
+        toast('Regras guardadas'); done();
+      });
+      box.replaceChildren(form);
+    }
+
     async function load() {
+      loadMyBalance();
+      if (scope === 'saldos') { pendingBox.replaceChildren(); return loadBalances(year); }
       const { ok, data } = await api('GET', `/api/absences?scope=${scope}`);
       if (!ok) { listBox.replaceChildren(errorBox(data.message)); return; }
       KINDS = data.kinds;
@@ -103,6 +229,8 @@ window.AV_EXT.push((ctx) => {
         rest.length ? el('div', {}, ...rest.map((a) => row(a, data.canManage, data.myPersonId))) : el('p', { class: 'muted' }, 'Sem ausências registadas.')));
       if (!data.myPersonId && !isMgr()) listBox.prepend(errorBox('A sua conta não está ligada a uma ficha de pessoa — peça a um responsável para a ligar.'));
     }
+    // Garante os tipos antes do primeiro formulário
+    api('GET', '/api/absences?scope=mine').then((r) => { if (r.ok) KINDS = r.data.kinds; });
     load();
   }
 

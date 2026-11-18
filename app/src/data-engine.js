@@ -33,6 +33,12 @@ function cleanValue(f, raw, errors) {
   switch (f.type) {
     case 'boolean':
       return raw === true || raw === 1 || raw === '1' || raw === 'true' ? 1 : 0;
+    case 'decimal': {
+      const n = Number(String(raw).replace(',', '.'));
+      if (!Number.isFinite(n)) { errors.push(`${label}: número inválido.`); return null; }
+      if ((f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) { errors.push(`${label}: entre ${f.min} e ${f.max}.`); return null; }
+      return Math.round(n * 1000) / 1000;
+    }
     case 'rating':
     case 'number': {
       const n = Number(raw);
@@ -75,11 +81,15 @@ function cleanValue(f, raw, errors) {
   }
 }
 
-async function validate(db, r, body, { partialEncrypted = false } = {}) {
+const allowed = (f, level) => !f.minLevel || (level !== undefined && level >= f.minLevel);
+
+async function validate(db, r, body, { partialEncrypted = false, level } = {}) {
   const errors = [];
   const values = {};
   const multi = {};
   for (const f of r.fields) {
+    // Campos reservados a perfis superiores: ignorados (em edição mantêm o valor actual)
+    if (!allowed(f, level)) continue;
     const raw = body[f.name];
     if (f.type === 'multi') {
       const arr = Array.isArray(raw) ? raw.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
@@ -134,10 +144,10 @@ async function validate(db, r, body, { partialEncrypted = false } = {}) {
 }
 
 // ---------- Leitura ----------
-async function list(db, r, { q = '', page = 1, filters = {} } = {}) {
+async function list(db, r, { q = '', page = 1, filters = {}, level } = {}) {
   const cols = ['t.id'];
   for (const f of r.fields) {
-    if (!f.list || f.encrypted) continue;
+    if (!f.list || f.encrypted || !allowed(f, level)) continue;
     if (f.type === 'multi') {
       const t = f.through;
       cols.push(`(SELECT GROUP_CONCAT(x.\`${t.title}\` ORDER BY x.\`${t.title}\` SEPARATOR ', ')
@@ -205,7 +215,7 @@ async function list(db, r, { q = '', page = 1, filters = {} } = {}) {
   return { rows, total, page: p, pageSize: PAGE_SIZE };
 }
 
-async function get(db, r, id) {
+async function get(db, r, id, level) {
   const [rows] = await db.execute(`SELECT * FROM \`${r.table}\` WHERE id = ?`, [id]);
   const row = rows[0];
   if (!row) return null;
@@ -214,6 +224,8 @@ async function get(db, r, id) {
   const [[t]] = await db.execute(`SELECT ${r.titleSql} AS t FROM \`${r.table}\` WHERE id = ?`, [id]);
   out._title = t ? t.t : '';
   for (const f of r.fields) {
+    if (!allowed(f, level)) continue;
+    if (f.type === 'decimal') { out[f.name] = row[f.name] === null ? null : Number(row[f.name]); continue; }
     if (f.type === 'multi') {
       const t = f.through;
       const [m] = await db.execute(`SELECT \`${t.rk}\` AS id FROM \`${t.table}\` WHERE \`${t.fk}\` = ?`, [id]);
@@ -342,7 +354,7 @@ async function remove(db, r, id) {
 }
 
 // Metadados para o frontend gerar listas e formulários
-function publicMeta(r) {
+function publicMeta(r, level) {
   const strip = (f) => {
     const { through, pattern, transform, ...rest } = f;
     return rest;
@@ -351,7 +363,7 @@ function publicMeta(r) {
     label: r.label, singular: r.singular,
     listExtras: (r.listExtras || []).map(({ name, label }) => ({ name, label })),
     skillFilter: !!r.skillFilter,
-    fields: r.fields.map(strip),
+    fields: r.fields.filter((f) => allowed(f, level)).map(strip),
     children: (r.children || []).map((c) => ({ name: c.name, label: c.label, fields: c.fields.map(strip) })),
   };
 }
