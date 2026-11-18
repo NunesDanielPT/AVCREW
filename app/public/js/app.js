@@ -117,7 +117,8 @@
     [/^painel$/, dashboard],
     [/^dados\/([a-z_]+)$/, (m) => resourceList(m[1])],
     [/^dados\/([a-z_]+)\/novo$/, (m) => resourceForm(m[1], null)],
-    [/^dados\/([a-z_]+)\/(\d+)$/, (m) => resourceForm(m[1], Number(m[2]))],
+    [/^dados\/([a-z_]+)\/(\d+)$/, (m) => resourceDetail(m[1], Number(m[2]))],
+    [/^dados\/([a-z_]+)\/(\d+)\/editar$/, (m) => resourceForm(m[1], Number(m[2]))],
     [/^utilizadores$/, usersView],
     [/^conta$/, accountView],
     [/^definicoes$/, settingsView],
@@ -331,6 +332,143 @@
     load();
   }
 
+  // ================= FICHA (só consulta) =================
+  const STATUS_EV = { proposta: ['Proposta', ''], confirmado: ['Confirmado', 'on'], concluido: ['Concluído', 'accent'], cancelado: ['Cancelado', 'off'] };
+  function displayValue(f, v, record) {
+    if (f.type === 'boolean') return el('span', { class: 'pill ' + (v ? 'on' : 'off') }, v ? 'Sim' : 'Não');
+    if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return el('span', { class: 'muted' }, '—');
+    if (f.type === 'select') return (f.options.find(([o]) => o === v) || [, v])[1];
+    if (f.type === 'date') {
+      const txt = fmtDate(v);
+      if (/_due$/.test(f.name)) {
+        const days = Math.ceil((new Date(v + 'T00:00:00') - new Date()) / 864e5);
+        if (days < 0) return el('span', {}, txt, ' ', el('span', { class: 'pill off' }, 'expirado'));
+        if (days <= 30) return el('span', {}, txt, ' ', el('span', { class: 'pill warn' }, `faltam ${days} dia${days === 1 ? '' : 's'}`));
+      }
+      if (f.name === 'birth_date') {
+        const b = new Date(v + 'T00:00:00'); const n = new Date();
+        const age = n.getFullYear() - b.getFullYear() - ((n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) ? 1 : 0);
+        return `${txt} (${age} anos)`;
+      }
+      return txt;
+    }
+    if (f.type === 'multi') return el('div', { class: 'chips-ro' }, ...v.map((idv) => el('span', { class: 'pill' }, (state.meta.departments.find((d) => d.id === idv) || {}).name || idv)));
+    if (f.type === 'ref') {
+      const span = el('span', {}, '…');
+      getOptions(f.ref).then((opts) => {
+        const o = opts.find((x) => x.id === v);
+        span.replaceChildren(o ? el('a', { href: `#/dados/${f.ref}/${v}` }, o.label) : `#${v}`);
+      });
+      return span;
+    }
+    if (f.type === 'email') return el('a', { href: `mailto:${v}` }, v);
+    if (f.type === 'tel') return el('a', { href: `tel:${String(v).replace(/[^0-9+]/g, '')}` }, v);
+    if (f.name === 'website') {
+      const url = /^https?:\/\//i.test(v) ? v : `https://${v}`;
+      return el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, v);
+    }
+    if (f.encrypted) {
+      const shown = el('span', { class: 'mono' }, '•••••••••');
+      const btn = el('button', { class: 'link-btn' }, 'Mostrar');
+      btn.addEventListener('click', () => { const hide = btn.textContent === 'Ocultar'; shown.textContent = hide ? '•••••••••' : v; btn.textContent = hide ? 'Mostrar' : 'Ocultar'; });
+      return el('span', {}, shown, ' ', btn);
+    }
+    if (f.type === 'textarea') return el('div', { class: 'pre' }, v);
+    return String(v);
+  }
+
+  async function resourceDetail(key, id) {
+    const r = state.meta.resources[key];
+    if (!r) { setTitle('Sem acesso'); view.append(errorBox('Não tem permissão para ver esta área.')); return; }
+    const { ok, data } = await api('GET', `/api/r/${key}/${id}`);
+    if (!ok) { setTitle(r.label); view.append(errorBox(data.message || 'Registo não encontrado.')); return; }
+    const rec = data.record;
+    setTitle(rec._title || r.singular, [
+      el('a', { class: 'ghost', href: `#/dados/${key}` }, `‹ ${r.label}`),
+      r.canEdit ? el('a', { class: 'btn', href: `#/dados/${key}/${id}/editar` }, '✎ Editar') : '',
+    ].filter(Boolean));
+
+    // Cabeçalho
+    const headPills = [];
+    for (const f of r.fields) {
+      if (f.type === 'select' && f.required && rec[f.name]) headPills.push(el('span', { class: 'pill accent' }, (f.options.find(([o]) => o === rec[f.name]) || [, rec[f.name]])[1]));
+    }
+    if ('is_active' in rec) headPills.push(el('span', { class: 'pill ' + (rec.is_active ? 'on' : 'off') }, rec.is_active ? 'Activo' : 'Inactivo'));
+    const photo = key === 'people' ? el('img', { class: 'avatar-lg', alt: '', src: `/api/photos/${id}` }) : null;
+    if (photo) photo.addEventListener('error', () => photo.replaceWith(el('span', { class: 'avatar avatar-lg' }, initials(rec._title))));
+    view.append(el('div', { class: 'card detail-head' },
+      photo || '',
+      el('div', { class: 'grow' }, el('h2', {}, rec._title || r.singular), el('div', { class: 'chips-ro' }, ...headPills),
+        el('div', { class: 'meta-line' }, `Criado ${fmtDateTime(rec.created_at)} · Última alteração ${fmtDateTime(rec.updated_at)}`)),
+      r.canEdit ? el('a', { class: 'btn', href: `#/dados/${key}/${id}/editar` }, '✎ Editar') : ''));
+
+    // Acesso à plataforma (pessoas)
+    if (key === 'people' && state.me.role.level >= 50) {
+      view.append(el('div', { class: 'card access-card' },
+        el('div', { class: 'grow' }, el('h2', {}, 'Acesso à plataforma'),
+          el('p', { class: 'muted' }, rec.user_id
+            ? '✔ Tem conta: recebe pedidos de serviço e notificações.'
+            : 'Ainda não tem conta. Dê-lhe acesso para poder receber pedidos de serviço, ver os seus eventos e notificações.')),
+        rec.user_id ? el('a', { class: 'ghost', href: '#/utilizadores' }, 'Gerir acesso') : el('a', { class: 'btn', href: `#/utilizadores?pessoa=${id}` }, 'Dar acesso')));
+    }
+
+    // Grupos de campos (só leitura)
+    const grid = el('div', { class: 'detail-grid' });
+    const groups = new Map();
+    for (const f of r.fields) {
+      if (f.name === 'is_active') continue;
+      const g = f.group || 'Dados';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(f);
+    }
+    for (const [g, fields] of groups) {
+      const filled = fields.filter((f) => !(rec[f.name] === null || rec[f.name] === undefined || rec[f.name] === '' || (Array.isArray(rec[f.name]) && !rec[f.name].length)));
+      if (!filled.length && g === 'Outros') continue;
+      grid.append(el('div', { class: 'card' }, el('h3', {}, g),
+        el('dl', { class: 'kv' }, ...fields.flatMap((f) => [el('dt', {}, f.label), el('dd', {}, displayValue(f, rec[f.name], rec))]))));
+    }
+    // Sub-listas (contactos, capacidades…)
+    for (const c of r.children) {
+      const rows = rec[c.name] || [];
+      let body;
+      if (!rows.length) body = el('p', { class: 'muted' }, 'Nenhum registo.');
+      else if (c.fields.some((f) => f.type === 'rating')) {
+        body = el('div', { class: 'skill-list' }, ...rows.map((k) => el('div', { class: 'skill-row' },
+          el('span', {}, k[c.fields[0].name]),
+          el('span', { class: 'stars-ro', title: `${k.rating} de 5` }, '★'.repeat(k.rating), el('span', { class: 'off' }, '★'.repeat(5 - k.rating))))));
+      } else {
+        body = el('div', { class: 'people' }, ...rows.map((k) => el('div', { class: 'person-row' },
+          el('span', { class: 'avatar sm' }, initials(k[c.fields[0].name])),
+          el('div', { class: 'grow' }, el('strong', {}, k[c.fields[0].name]),
+            el('div', { class: 'muted' }, ...c.fields.slice(1).flatMap((f, i) => {
+              const v = k[f.name];
+              if (!v) return [];
+              const node = f.type === 'email' ? el('a', { href: `mailto:${v}` }, v) : f.type === 'tel' ? el('a', { href: `tel:${String(v).replace(/[^0-9+]/g, '')}` }, v) : v;
+              return [i ? ' · ' : '', node];
+            }))))));
+      }
+      grid.append(el('div', { class: 'card' }, el('h3', {}, c.label), body));
+    }
+    view.append(grid);
+
+    // Eventos ligados
+    const rel = el('div', { class: 'card' }, el('h3', {}, key === 'people' ? 'Serviços em eventos' : 'Eventos'), el('p', { class: 'muted' }, 'A carregar…'));
+    view.append(rel);
+    api('GET', `/api/r/${key}/${id}/related`).then(({ ok: k, data: d }) => {
+      if (!k) { rel.remove(); return; }
+      const canOpen = state.me.role.level >= 50;
+      rel.replaceChildren(el('h3', {}, key === 'people' ? 'Serviços em eventos' : 'Eventos'),
+        d.events.length
+          ? el('div', { class: 'alert-list' }, ...d.events.map((e) => {
+            const st = STATUS_EV[e.status] || [e.status, ''];
+            return el(canOpen ? 'a' : 'div', canOpen ? { href: `#/eventos/${e.id}` } : {},
+              el('strong', {}, `${e.code} · ${e.title} `, el('span', { class: 'pill ' + st[1] }, st[0])),
+              el('small', {}, [fmtDateTime(e.start_at), e.detail].filter(Boolean).join(' · ')));
+          }))
+          : el('p', { class: 'muted' }, 'Ainda não está ligado a nenhum evento.'));
+    });
+  }
+
   // ================= FORMULÁRIO GENÉRICO =================
   function inputFor(f, value, disabled) {
     const id = 'f_' + f.name;
@@ -435,8 +573,9 @@
       record = data.record;
     }
     const ro = !r.canEdit;
-    const back = el('a', { class: 'ghost', href: `#/dados/${key}` }, '‹ Voltar');
-    setTitle(id ? `${r.singular}` : `Novo registo · ${r.singular}`, [back]);
+    const backHref = id ? `#/dados/${key}/${id}` : `#/dados/${key}`;
+    const back = el('a', { class: 'ghost', href: backHref }, '‹ Voltar');
+    setTitle(id ? `Editar · ${record._title || r.singular}` : `Novo registo · ${r.singular}`, [back]);
 
     const form = el('form', { class: 'form', novalidate: '' });
     const groups = new Map();
@@ -462,18 +601,7 @@
     const del = id && r.canDelete ? el('button', { type: 'button', class: 'danger-btn' }, 'Apagar') : '';
     const metaLine = id ? el('span', { class: 'meta-line' }, `Criado ${fmtDateTime(record.created_at)} · Alterado ${fmtDateTime(record.updated_at)}`) : '';
     form.append(msg);
-    if (!ro) form.append(el('div', { class: 'form-actions' }, save, el('a', { class: 'ghost', href: `#/dados/${key}` }, 'Cancelar'), el('span', { class: 'spacer' }), metaLine, del));
-    // Acesso à plataforma (fichas de pessoas)
-    if (key === 'people' && id && state.me.role.level >= 50) {
-      view.append(el('div', { class: 'card access-card' },
-        el('div', { class: 'grow' }, el('h2', {}, 'Acesso à plataforma'),
-          el('p', { class: 'muted' }, record.user_id
-            ? 'Esta pessoa já tem conta: recebe pedidos de serviço e notificações.'
-            : 'Esta pessoa ainda não tem conta. Dê-lhe acesso para poder receber pedidos de serviço, ver os seus eventos e notificações.')),
-        record.user_id
-          ? el('a', { class: 'ghost', href: '#/utilizadores' }, 'Gerir acesso')
-          : el('a', { class: 'btn', href: `#/utilizadores?pessoa=${id}` }, 'Dar acesso')));
-    }
+    if (!ro) form.append(el('div', { class: 'form-actions' }, save, el('a', { class: 'ghost', href: backHref }, 'Cancelar'), el('span', { class: 'spacer' }), metaLine, del));
     view.append(form);
 
     form.addEventListener('submit', async (e) => {
@@ -503,7 +631,7 @@
       refreshDatalist('skills');
       if (key === 'vehicles') setTimeout(loadNotifications, 1500);
       toast(id ? 'Alterações guardadas' : `${r.singular} criado(a)`);
-      location.hash = `#/dados/${key}`;
+      location.hash = `#/dados/${key}/${id || data.id}`;
     });
 
     if (del) del.addEventListener('click', async () => {

@@ -91,6 +91,14 @@ router.get('/r/:resource/:id', loadResource('view'), async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+router.get('/r/:resource/:id/related', loadResource('view'), async (req, res, next) => {
+  try {
+    const id = parseId(req, res); if (!id) return;
+    const rows = await E.related(req.tpool, req.params.resource, id);
+    res.json({ events: rows || [] });
+  } catch (err) { next(err); }
+});
+
 router.post('/r/:resource', loadResource('edit'), async (req, res, next) => {
   try {
     const data = await E.validate(req.tpool, req.resource, req.body || {});

@@ -206,6 +206,8 @@ async function get(db, r, id) {
   if (!row) return null;
   const out = { id: row.id, created_at: row.created_at, updated_at: row.updated_at };
   if (row.user_id !== undefined) out.user_id = row.user_id;
+  const [[t]] = await db.execute(`SELECT ${r.titleSql} AS t FROM \`${r.table}\` WHERE id = ?`, [id]);
+  out._title = t ? t.t : '';
   for (const f of r.fields) {
     if (f.type === 'multi') {
       const t = f.through;
@@ -226,6 +228,24 @@ async function get(db, r, id) {
     out[c.name] = kids;
   }
   return out;
+}
+
+// Eventos ligados a um registo (cliente, local, viatura ou pessoa)
+const RELATED = {
+  clients: 'SELECT e.id, e.code, e.title, e.status, DATE_FORMAT(e.start_at, \'%Y-%m-%dT%H:%i\') AS start_at, NULL AS detail FROM events e WHERE e.client_id = ?',
+  locations: 'SELECT e.id, e.code, e.title, e.status, DATE_FORMAT(e.start_at, \'%Y-%m-%dT%H:%i\') AS start_at, NULL AS detail FROM events e WHERE e.location_id = ?',
+  vehicles: `SELECT e.id, e.code, e.title, e.status, DATE_FORMAT(e.start_at, '%Y-%m-%dT%H:%i') AS start_at,
+               (SELECT CONCAT('Motorista: ', p.first_name, ' ', p.last_name) FROM people p WHERE p.id = ev.driver_person_id) AS detail
+               FROM event_vehicles ev JOIN events e ON e.id = ev.event_id WHERE ev.vehicle_id = ?`,
+  people: `SELECT e.id, e.code, e.title, e.status, DATE_FORMAT(MIN(s.start_at), '%Y-%m-%dT%H:%i') AS start_at,
+             GROUP_CONCAT(DISTINCT a.status ORDER BY a.status SEPARATOR ', ') AS detail
+             FROM assignments a JOIN services s ON s.id = a.service_id JOIN events e ON e.id = s.event_id
+            WHERE a.person_id = ? AND a.status <> 'cancelado' GROUP BY e.id`,
+};
+async function related(db, key, id) {
+  if (!Object.prototype.hasOwnProperty.call(RELATED, key)) return null;
+  const [rows] = await db.execute(`SELECT * FROM (${RELATED[key]}) x ORDER BY x.start_at DESC LIMIT 30`, [id]);
+  return rows;
 }
 
 async function options(db, r) {
@@ -321,4 +341,4 @@ async function suggest(db, name) {
   return rows.map((r) => r.v);
 }
 
-module.exports = { suggest, RESOURCES, getResource, validate, list, get, options, create, update, remove, publicMeta };
+module.exports = { related, suggest, RESOURCES, getResource, validate, list, get, options, create, update, remove, publicMeta };
