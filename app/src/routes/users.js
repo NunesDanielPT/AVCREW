@@ -32,8 +32,8 @@ router.get('/roles', async (req, res, next) => {
     const [roles] = await req.tpool.query('SELECT code, name, level FROM roles ORDER BY level DESC');
     res.json({
       roles: roles.filter((r) => canManageLevel(req.user, r.level)),
-      smtpEnabled: mailer.enabled(),
-      access: { ...loginInfo(req), empresa: req.tenant.name },
+      smtpEnabled: await mailer.enabled(),
+      access: { ...(await loginInfo(req)), empresa: req.tenant.name },
     });
   } catch (err) { next(err); }
 });

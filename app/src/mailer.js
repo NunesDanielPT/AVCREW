@@ -1,33 +1,37 @@
 'use strict';
-// Envio de email (SMTP da plataforma). Se SMTP_HOST não estiver definido, o envio fica desligado
-// e a interface mostra apenas a opção de copiar a mensagem.
-const cfg = require('./config');
+// Envio de email. Configuração: painel do Super Admin (prioridade) ou variáveis SMTP_*.
+// Sem configuração, o envio fica desligado e a interface mostra apenas "Copiar mensagem".
+const { getSmtp } = require('./platform');
 
 let transport = null;
-function getTransport() {
-  if (!cfg.smtp.host) return null;
-  if (!transport) {
+let transportKey = '';
+
+async function getTransport() {
+  const s = await getSmtp();
+  if (!s.host) return null;
+  const key = JSON.stringify([s.host, s.port, s.secure, s.user, s.pass]);
+  if (!transport || key !== transportKey) {
     const nodemailer = require('nodemailer');
     transport = nodemailer.createTransport({
-      host: cfg.smtp.host,
-      port: cfg.smtp.port,
-      secure: cfg.smtp.secure,
-      auth: cfg.smtp.user ? { user: cfg.smtp.user, pass: cfg.smtp.pass } : undefined,
-      requireTLS: !cfg.smtp.secure,
+      host: s.host, port: s.port, secure: s.secure,
+      auth: s.user ? { user: s.user, pass: s.pass } : undefined,
+      requireTLS: !s.secure,
       tls: { minVersion: 'TLSv1.2' },
+      connectionTimeout: 15000,
     });
+    transportKey = key;
   }
-  return transport;
+  return { t: transport, from: s.from };
 }
 
-const enabled = () => !!cfg.smtp.host;
+const enabled = async () => !!(await getSmtp()).host;
 
 async function sendMail({ to, subject, html, text, fromName, replyTo }) {
-  const t = getTransport();
-  if (!t) throw Object.assign(new Error('SMTP não configurado'), { code: 'SMTP_DISABLED' });
+  const tr = await getTransport();
+  if (!tr) throw Object.assign(new Error('SMTP não configurado'), { code: 'SMTP_DISABLED' });
   const safeName = String(fromName || 'AVCREW').replace(/["<>\r\n]/g, '').slice(0, 80);
-  return t.sendMail({
-    from: `"${safeName}" <${cfg.smtp.from}>`,
+  return tr.t.sendMail({
+    from: `"${safeName}" <${tr.from}>`,
     to, subject: String(subject).replace(/[\r\n]+/g, ' ').slice(0, 200), html, text,
     replyTo: replyTo || undefined,
   });

@@ -21,6 +21,7 @@ const settingsRoutes = require('./routes/settings');
 const meRoutes = require('./routes/me');
 const calendarRoutes = require('./routes/calendar');
 const { startScheduler } = require('./notifications');
+const { migratePlatform, startPurgeScheduler } = require('./platform');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const app = express();
@@ -167,8 +168,10 @@ app.use((err, req, res, next) => {
 (async () => {
   await waitForDb();
   await ensureSuperadmin();
+  await migratePlatform();
   await migrateAllTenants();
   startScheduler();
+  startPurgeScheduler();
   app.listen(cfg.port, '0.0.0.0', () =>
     console.log(`[avcrew] A correr na porta ${cfg.port}${cfg.baseDomain ? ` · domínio base ${cfg.baseDomain}` : ''}`));
 })().catch((err) => {

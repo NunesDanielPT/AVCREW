@@ -447,3 +447,9 @@ table.data { width: 100%; border-collapse: collapse; }
 .stars-ro .off { color: var(--surface-3); }
 .alert-list div { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--line); }
 .alert-list div small { display: block; color: var(--muted); }
+.perms { margin-bottom: 14px; padding: 14px 18px; }
+.perms summary { cursor: pointer; list-style: none; }
+.perms summary::-webkit-details-marker { display: none; }
+.perms[open] summary { margin-bottom: 12px; }
+.perms-table td { white-space: normal; max-width: none; }
+.perms-table td.c, .perms-table th:not(:first-child) { text-align: center; }

@@ -4,7 +4,10 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const cfg = require('../config');
 const { pool } = require('../db');
-const { verifyPassword, issueCsrfToken, platformAudit } = require('../security');
+const { verifyPassword, issueCsrfToken, platformAudit, hashPassword, generatePassword, tenantAudit } = require('../security');
+const P = require('../platform');
+const mailer = require('../mailer');
+const { sendAccessEmail } = require('../access-mail');
 const { attemptLogin, markLoginSuccess, startSession, changePassword, destroySessions } = require('../auth-core');
 const T = require('../tenants');
 const { requirePlatformAdmin } = require('../middleware');
@@ -109,10 +112,16 @@ router.post('/tenants', async (req, res, next) => {
 
     const { id, tempPassword } = await T.createTenant({ name, slug, nif, contactEmail, admin }, req.admin.id);
     await adminAudit(req)('TENANT_CREATED', { username: req.admin.username, tenantId: id, details: { slug, name } });
+    let emailResult = null;
+    if (b.sendEmail && admin.email) {
+      const t = await T.getTenantById(id);
+      emailResult = await sendAccessEmail(tenantReq(req, t), { to: admin.email, name: admin.fullName, username: admin.username, password: tempPassword });
+    }
     res.status(201).json({
       ok: true, id, slug,
       loginUrl: cfg.baseDomain ? `https://${slug}.${cfg.baseDomain}/login` : null,
-      admin: { username: admin.username, tempPassword },
+      admin: { username: admin.username, email: admin.email, tempPassword },
+      emailResult,
     });
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'SLUG_TAKEN', message: 'Já existe uma empresa com esse código.' });
@@ -172,5 +181,180 @@ router.post('/tenants/:id/delete', async (req, res, next) => {
     res.json({ ok: true });
   } catch (err) { next(err); }
 });
+
+// =====================================================================
+//  Gestão avançada (Super Admin)
+// =====================================================================
+const ah = (fn) => (req, res, next) => fn(req, res).catch(next);
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const PAGE = 100;
+
+// Pedido "simulado" de empresa, para reutilizar o envio de acessos por email
+const tenantReq = (req, t) => ({ tenant: t, tpool: T.getTenantPool(t), protocol: req.protocol, get: (h) => req.get(h), ip: req.ip });
+
+// ---------- Editar dados da empresa ----------
+router.put('/tenants/:id', ah(async (req, res) => {
+  const t = await loadTenant(req, res); if (!t) return;
+  const b = req.body || {};
+  const name = str(b.name, 150);
+  const nif = str(b.nif, 20);
+  const contactEmail = str(b.contactEmail, 190).toLowerCase();
+  const errs = [];
+  if (name.length < 2) errs.push('Indique o nome da empresa.');
+  if (nif && !/^[0-9A-Za-z]{5,20}$/.test(nif)) errs.push('NIF inválido.');
+  if (contactEmail && !EMAIL_RE.test(contactEmail)) errs.push('Email de contacto inválido.');
+  if (errs.length) return res.status(400).json({ error: 'VALIDATION', message: errs.join(' ') });
+  await pool.execute('UPDATE tenants SET name = ?, nif = ?, contact_email = ? WHERE id = ?', [name, nif || null, contactEmail || null, t.id]);
+  await adminAudit(req)('TENANT_UPDATED', { username: req.admin.username, tenantId: t.id, details: { name } });
+  res.json({ ok: true });
+}));
+
+// ---------- Contas de uma empresa ----------
+router.get('/tenants/:id/users', ah(async (req, res) => {
+  const t = await loadTenant(req, res); if (!t) return;
+  const [rows] = await T.getTenantPool(t).query(
+    `SELECT u.id, u.username, u.full_name, u.email, u.is_active, u.must_change_password, u.last_login_at, u.locked_until,
+            r.name AS role_name, r.level AS role_level
+       FROM users u JOIN roles r ON r.id = u.role_id ORDER BY r.level DESC, u.full_name`);
+  res.json({ users: rows, smtpEnabled: await mailer.enabled() });
+}));
+
+async function loadTenantUser(req, res) {
+  const t = await loadTenant(req, res); if (!t) return null;
+  const uid = Number(req.params.uid);
+  if (!Number.isInteger(uid) || uid <= 0) { res.status(400).json({ error: 'BAD_ID' }); return null; }
+  const tp = T.getTenantPool(t);
+  const [[u]] = await tp.execute('SELECT id, username, full_name, email FROM users WHERE id = ?', [uid]);
+  if (!u) { res.status(404).json({ error: 'NOT_FOUND', message: 'Utilizador não encontrado.' }); return null; }
+  return { t, tp, u };
+}
+
+router.put('/tenants/:id/users/:uid', ah(async (req, res) => {
+  const x = await loadTenantUser(req, res); if (!x) return;
+  const b = req.body || {};
+  const sets = []; const params = [];
+  if (b.isActive !== undefined) { sets.push('is_active = ?'); params.push(b.isActive ? 1 : 0); }
+  if (b.unlock) sets.push('locked_until = NULL, failed_attempts = 0');
+  if (!sets.length) return res.json({ ok: true });
+  await x.tp.execute(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...params, x.u.id]);
+  if (b.isActive === false) await destroySessions({ type: 'tenant', tenantId: x.t.id, userId: x.u.id });
+  await adminAudit(req)('TENANT_USER_UPDATED', { username: req.admin.username, tenantId: x.t.id, details: { user: x.u.username, ...b } });
+  await tenantAudit(x.tp, req, 'SUPERADMIN_USER_UPDATED', { username: `superadmin:${req.admin.username}`, details: { user: x.u.username, ...b } });
+  res.json({ ok: true });
+}));
+
+router.post('/tenants/:id/users/:uid/reset-password', ah(async (req, res) => {
+  const x = await loadTenantUser(req, res); if (!x) return;
+  const tempPassword = generatePassword(16);
+  await x.tp.execute(
+    'UPDATE users SET password_hash = ?, must_change_password = 1, failed_attempts = 0, locked_until = NULL WHERE id = ?',
+    [await hashPassword(tempPassword), x.u.id]);
+  await destroySessions({ type: 'tenant', tenantId: x.t.id, userId: x.u.id });
+  await adminAudit(req)('TENANT_USER_PASSWORD_RESET', { username: req.admin.username, tenantId: x.t.id, details: { user: x.u.username } });
+  await tenantAudit(x.tp, req, 'SUPERADMIN_PASSWORD_RESET', { username: `superadmin:${req.admin.username}`, details: { user: x.u.username } });
+  let emailResult = null;
+  if (req.body && req.body.sendEmail) {
+    emailResult = await sendAccessEmail(tenantReq(req, x.t), { to: x.u.email, name: x.u.full_name, username: x.u.username, password: tempPassword });
+  }
+  res.json({ ok: true, username: x.u.username, email: x.u.email, tempPassword, emailResult });
+}));
+
+// ---------- Registos (por dia; guardados N dias) ----------
+async function logsFrom(db, table, req, extraCols) {
+  const day = DAY_RE.test(req.query.day || '') ? req.query.day : null;
+  const q = str(req.query.q, 100);
+  const where = []; const params = [];
+  if (day) { where.push('created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY)'); params.push(`${day} 00:00:00`, `${day} 00:00:00`); }
+  if (q) { const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`; where.push('(username LIKE ? OR action LIKE ? OR ip LIKE ?)'); params.push(like, like, like); }
+  if (req.query.onlyFailures === '1') where.push("(action LIKE '%FAILED%' OR action LIKE '%LOCKED%' OR action LIKE '%BLOCKED%' OR action LIKE '%DENIED%')");
+  const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const [[{ total }]] = await db.query(`SELECT COUNT(*) AS total FROM \`${table}\` ${whereSql}`, params);
+  const [rows] = await db.query(
+    `SELECT id, ${extraCols} username, action, ip, user_agent, details, created_at FROM \`${table}\` ${whereSql}
+      ORDER BY id DESC LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`, params);
+  const [days] = await db.query(
+    `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day, COUNT(*) AS n,
+            SUM(action LIKE '%FAILED%' OR action LIKE '%LOCKED%' OR action LIKE '%BLOCKED%' OR action LIKE '%DENIED%') AS failures
+       FROM \`${table}\` GROUP BY day ORDER BY day DESC LIMIT 60`);
+  return { rows, total, page, pageSize: PAGE, days, retentionDays: await P.retentionDays() };
+}
+
+router.get('/tenants/:id/logs', ah(async (req, res) => {
+  const t = await loadTenant(req, res); if (!t) return;
+  res.json(await logsFrom(T.getTenantPool(t), 'audit_log', req, 'user_id,'));
+}));
+
+router.get('/logs', requirePlatformAdmin, ah(async (req, res) => {
+  const out = await logsFrom(pool, 'platform_audit', req, 'admin_id, tenant_id,');
+  const [tenants] = await pool.query('SELECT id, name FROM tenants');
+  out.tenantNames = Object.fromEntries(tenants.map((x) => [x.id, x.name]));
+  res.json(out);
+}));
+
+// ---------- Definições da plataforma ----------
+router.get('/settings', requirePlatformAdmin, ah(async (req, res) => {
+  const s = await P.getSmtp();
+  const panel = (await P.getSetting('smtp', null)) || null;
+  res.json({
+    migrated: P.isPlatformMigrated(),
+    smtp: { source: s.source, host: s.host, port: s.port, secure: s.secure, user: s.user, from: s.from, hasPass: !!s.pass, fromPanel: !!panel },
+    retentionDays: await P.retentionDays(),
+    publicUrl: await P.getSetting('public_url', '') || '',
+    envPublicUrl: cfg.publicUrl || '',
+    baseDomain: cfg.baseDomain || '',
+  });
+}));
+
+router.put('/settings', requirePlatformAdmin, ah(async (req, res) => {
+  if (!P.isPlatformMigrated()) return res.status(409).json({ error: 'NOT_MIGRATED', message: 'Falta dar uma permissão na base de dados (ver instruções no ecrã).' });
+  const b = req.body || {};
+  if (b.smtp) {
+    const h = String(b.smtp.host || '').trim();
+    if (h && !/^[a-zA-Z0-9.-]{3,190}$/.test(h)) return res.status(400).json({ error: 'VALIDATION', message: 'Servidor SMTP inválido.' });
+    if (b.smtp.from && !EMAIL_RE.test(String(b.smtp.from).trim())) return res.status(400).json({ error: 'VALIDATION', message: 'Remetente inválido.' });
+    await P.saveSmtp(b.smtp, req.admin.id);
+  }
+  if (b.retentionDays !== undefined) {
+    const d = parseInt(b.retentionDays, 10);
+    if (!Number.isInteger(d) || d < 1 || d > 365) return res.status(400).json({ error: 'VALIDATION', message: 'Dias de registo: entre 1 e 365.' });
+    await P.setSetting('audit_retention_days', d, req.admin.id);
+  }
+  if (b.publicUrl !== undefined) {
+    const u = String(b.publicUrl || '').trim().replace(/\/+$/, '');
+    if (u && !/^https?:\/\/[^\s/]+(:\d+)?$/.test(u)) return res.status(400).json({ error: 'VALIDATION', message: 'Endereço público inválido (ex.: http://192.168.0.47:8090).' });
+    await P.setSetting('public_url', u, req.admin.id);
+  }
+  await adminAudit(req)('PLATFORM_SETTINGS_UPDATED', { username: req.admin.username, details: { smtp: !!b.smtp, retention: b.retentionDays, publicUrl: b.publicUrl !== undefined } });
+  res.json({ ok: true });
+}));
+
+router.post('/settings/test-email', requirePlatformAdmin, ah(async (req, res) => {
+  const to = str(req.body && req.body.to, 190).toLowerCase() || req.admin.email;
+  if (!to || !EMAIL_RE.test(to)) return res.status(400).json({ error: 'VALIDATION', message: 'Indique um email válido.' });
+  try {
+    await mailer.sendMail({
+      to, fromName: 'AVCREW', subject: 'AVCREW — teste de email',
+      text: 'Este é um email de teste da plataforma AVCREW. Se o recebeu, o envio está a funcionar.',
+      html: '<p style="font-family:Arial,sans-serif">Este é um email de teste da plataforma <b>AVCREW</b>. Se o recebeu, o envio está a funcionar. ✔</p>',
+    });
+  } catch (err) {
+    console.error('[avcrew] Teste de email falhou:', err.code || err.message);
+    return res.status(400).json({ error: 'EMAIL_FAILED', message: `Falhou: ${err.code === 'SMTP_DISABLED' ? 'SMTP não configurado' : (err.response || err.code || err.message || 'erro desconhecido').toString().slice(0, 200)}` });
+  }
+  await adminAudit(req)('PLATFORM_TEST_EMAIL', { username: req.admin.username, details: { to } });
+  res.json({ ok: true, to });
+}));
+
+// ---------- A minha conta (Super Admin) ----------
+router.put('/me', requirePlatformAdmin, ah(async (req, res) => {
+  const fullName = str(req.body && req.body.fullName, 150);
+  const email = str(req.body && req.body.email, 190).toLowerCase();
+  if (fullName.length < 2) return res.status(400).json({ error: 'VALIDATION', message: 'Indique o nome.' });
+  if (email && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'VALIDATION', message: 'Email inválido.' });
+  await pool.execute('UPDATE platform_admins SET full_name = ?, email = ? WHERE id = ?', [fullName, email || null, req.admin.id]);
+  await adminAudit(req)('SUPERADMIN_PROFILE_UPDATED', { username: req.admin.username });
+  res.json({ ok: true });
+}));
 
 module.exports = router;

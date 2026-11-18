@@ -5,8 +5,8 @@
 #     com privilégios mínimos (sem DROP/ALTER/CREATE). platform_audit é só INSERT/SELECT.
 #
 #  2) avcrew_provisioner — usado APENAS para criar/actualizar/apagar as bases das
-#     empresas (avcrew_emp_*). Não tem acesso à base da plataforma e, por não ter o
-#     privilégio SYSTEM_USER, não consegue alterar nem apagar o root.
+#     empresas (avcrew_emp_*), migrar a base da plataforma e limpar registos antigos.
+#     Por não ter o privilégio SYSTEM_USER, não consegue alterar nem apagar o root.
 #
 # NOTA: este ficheiro é "sourced" pelo entrypoint do MySQL — não usar `set -u` aqui.
 
@@ -33,6 +33,8 @@ docker_process_sql --database=mysql <<-EOSQL
   CREATE USER IF NOT EXISTS 'avcrew_provisioner'@'%' IDENTIFIED BY '${PROVISIONER_DB_PASSWORD}';
   GRANT ALL PRIVILEGES ON \`avcrew\_emp\_%\`.* TO 'avcrew_provisioner'@'%' WITH GRANT OPTION;
   GRANT CREATE USER ON *.* TO 'avcrew_provisioner'@'%';
+  -- Migrações da base da plataforma e limpeza de registos antigos
+  GRANT ALL PRIVILEGES ON \`${DB}\`.* TO 'avcrew_provisioner'@'%' WITH GRANT OPTION;
   FLUSH PRIVILEGES;
 EOSQL
 

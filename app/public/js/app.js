@@ -658,6 +658,7 @@
 
     const panel = el('div');
     const box = el('div');
+    view.append(permissionsHelp());
     view.append(el('p', { class: 'muted' },
       'Quem tem conta consegue entrar na plataforma. Pode dar acesso a uma pessoa dos Dados base (recomendado) ou criar uma conta avulsa.',
       state.me.role.level >= 80 ? el('span', {}, ' O texto do email de boas-vindas edita-se em ', el('a', { href: '#/definicoes' }, 'Definições'), '.') : ''), panel, box);
@@ -815,6 +816,35 @@
     }
     load();
     if (state.query.get('pessoa')) openForm(state.query.get('pessoa'));
+  }
+
+  // Quadro de perfis e permissões (para quem dá acessos)
+  function permissionsHelp() {
+    const Y = '✅'; const N = '—';
+    const rows = [
+      ['Ver e editar Dados base (pessoas, clientes, locais, viaturas)', Y, Y, Y, N, N],
+      ['Apagar registos dos Dados base', Y, Y, N, N, N],
+      ['Criar e editar eventos, serviços, escalas e viaturas no evento', Y, Y, Y, N, N],
+      ['Apagar eventos', Y, Y, N, N, N],
+      ['Calendário de todos os eventos, Planeamento e aniversários', Y, Y, Y, N, N],
+      ['Calendário com os próprios serviços', Y, Y, Y, Y, Y],
+      ['Os meus serviços: aceitar e recusar pedidos', Y, Y, Y, Y, Y],
+      ['Ver eventos onde está escalado (sem notas internas nem contactos do cliente)', Y, Y, Y, Y, Y],
+      ['Editar o próprio perfil e fotografia', Y, Y, Y, Y, Y],
+      ['Alertas de seguro e inspeção das viaturas', Y, Y, N, N, N],
+      ['Gerir contas', 'Todas (incl. Admins)', 'Header, Funcionário, Freelancer', 'Funcionário, Freelancer', N, N],
+      ['Definições (email de boas-vindas)', Y, N, N, N, N],
+    ];
+    const head = ['', 'Admin', 'Moderação', 'Header', 'Funcionário', 'Freelancer'];
+    return el('details', { class: 'card perms' },
+      el('summary', {}, el('strong', {}, 'ℹ Perfis e permissões'), el('span', { class: 'muted' }, ' — o que cada perfil pode fazer (clique para ver)')),
+      el('div', { class: 'table-scroll' }, el('table', { class: 'data static perms-table' },
+        el('thead', {}, el('tr', {}, ...head.map((h) => el('th', {}, h)))),
+        el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c, i) => el('td', { class: i ? 'c' : '' }, c))))))),
+      el('ul', { class: 'roadmap' },
+        el('li', {}, 'Ninguém consegue dar um perfil igual ou superior ao seu (excepto o Admin, que pode criar outros Admins).'),
+        el('li', {}, 'As contas não se apagam, desactivam-se — fica o histórico.'),
+        el('li', {}, 'Para receber pedidos de serviço e notificações, a pessoa tem de ter conta ligada à sua ficha.')));
   }
 
   // ================= DEFINIÇÕES (Admin) =================
