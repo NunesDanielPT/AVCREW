@@ -1,0 +1,79 @@
+# AVCREW — stack para Portainer
+# A base de dados fica numa rede INTERNA isolada (sem acesso à internet nem porta exposta).
+# Só a app está ligada à rede externa networksv2026.
+
+services:
+  avcrew-db:
+    build: ./db
+    image: avcrew-db:latest
+    container_name: avcrew-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?defina MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: avcrew
+      APP_DB_USER: ${APP_DB_USER:-avcrew_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?defina APP_DB_PASSWORD}
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --local-infile=0
+      - --skip-name-resolve
+      - --max-connect-errors=20
+    volumes:
+      - avcrew-db-data:/var/lib/mysql
+    networks:
+      - avcrew-internal
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  avcrew-app:
+    build: ./app
+    image: avcrew-app:latest
+    container_name: avcrew-app
+    restart: unless-stopped
+    depends_on:
+      avcrew-db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DB_HOST: avcrew-db
+      DB_NAME: avcrew
+      DB_USER: ${APP_DB_USER:-avcrew_app}
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET:?defina SESSION_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      SUPERADMIN_USERNAME: ${SUPERADMIN_USERNAME:-daniel.nunes}
+      SUPERADMIN_FULLNAME: ${SUPERADMIN_FULLNAME:-Daniel Nunes}
+      SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:-}
+      SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD:-}
+    ports:
+      # Remova esta porta quando a app estiver atrás do proxy reverso (HTTPS)
+      - "${APP_PORT:-8090}:3000"
+    networks:
+      - avcrew-internal
+      - networksv2026
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  avcrew-internal:
+    internal: true
+  networksv2026:
+    external: true
+
+volumes:
+  avcrew-db-data:

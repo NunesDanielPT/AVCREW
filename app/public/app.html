@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>AVCREW — Painel</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="app">
+  <header class="topbar">
+    <div class="brand small">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <strong>AV<span>CREW</span></strong>
+    </div>
+    <div class="user">
+      <span id="user-name">—</span>
+      <span id="user-role" class="badge">—</span>
+      <a href="/alterar-password" class="link">Password</a>
+      <button id="logout" class="link">Sair</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" aria-label="Menu principal">
+      <a class="active" href="/app">Painel</a>
+      <span class="soon">Eventos</span>
+      <span class="soon">Pessoas</span>
+      <span class="soon">Clientes</span>
+      <span class="soon">Veículos</span>
+      <span class="soon">Locais</span>
+      <span class="soon" data-min-level="80">Utilizadores</span>
+    </nav>
+    <main class="content">
+      <h2>Bem-vindo, <span id="first-name"></span></h2>
+      <p class="muted">A base da plataforma está pronta. Os módulos de eventos, pessoas, clientes e veículos vêm a seguir.</p>
+    </main>
+  </div>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
