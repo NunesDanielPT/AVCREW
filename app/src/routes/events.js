@@ -218,6 +218,11 @@ router.put('/events/:id', ah(async (req, res) => {
   if (!old) return notFound(res, 'Evento');
   const { errs, v } = await validateEvent(req, req.body || {});
   if (errs.length) return bad(res, errs.join(' '));
+  const [[out]] = await req.tpool.execute(
+    'SELECT COUNT(*) AS n FROM services WHERE event_id = ? AND (start_at < ? OR end_at > ?)', [id, v.start_at, v.end_at]);
+  if (out.n) {
+    return bad(res, `Há ${out.n} serviço(s) fora das novas datas do evento. Ajuste ou apague esses serviços primeiro, ou escolha datas que os incluam.`);
+  }
   const cols = Object.keys(v);
   await req.tpool.execute(`UPDATE events SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...cols.map((c) => v[c]), id]);
   await audit(req, 'EVENT_UPDATED', { id });
@@ -259,6 +264,15 @@ async function validateService(req, eventId, b, selfId = null) {
   if (!v.kind) errs.push('Tipo de serviço inválido.');
   if (!v.start_at || !v.end_at) errs.push('Indique início e fim.');
   else if (v.end_at < v.start_at) errs.push('O fim tem de ser depois do início.');
+  else {
+    // Os serviços têm de ficar dentro das datas do evento
+    const [[ev]] = await req.tpool.execute(
+      "SELECT DATE_FORMAT(start_at, '%Y-%m-%d %H:%i:00') AS s, DATE_FORMAT(end_at, '%Y-%m-%d %H:%i:00') AS e FROM events WHERE id = ?", [eventId]);
+    if (ev && (v.start_at < ev.s || v.end_at > ev.e)) {
+      const f = (x) => `${x.slice(8, 10)}/${x.slice(5, 7)} ${x.slice(11, 16)}`;
+      errs.push(`As datas do serviço têm de estar dentro das datas do evento (${f(ev.s)} a ${f(ev.e)}). Se precisar de mais dias, altere primeiro as datas do evento.`);
+    }
+  }
   if (Number.isNaN(v.needed) || v.needed < 0 || v.needed > 500) errs.push('N.º de pessoas: entre 0 e 500.');
   if (Number.isNaN(v.department_id)) errs.push('Departamento inválido.');
   else if (v.department_id && !(await exists(req.tpool, 'departments', v.department_id))) errs.push('Departamento não encontrado.');

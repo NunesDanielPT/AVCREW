@@ -400,9 +400,21 @@ window.AV_EXT.push((ctx) => {
       notes: el('textarea', {}),
     };
     f.notes.value = s.notes || '';
+    // Só permite datas dentro do evento (o selector do browser desactiva as restantes)
+    for (const i of [f.start_at, f.end_at]) { i.min = ev.start_at; i.max = ev.end_at; }
+    const clamp = (val) => (val < ev.start_at ? ev.start_at : val > ev.end_at ? ev.end_at : val);
+    f.start_at.value = clamp(f.start_at.value || ev.start_at);
+    f.end_at.value = clamp(f.end_at.value || ev.end_at);
+    f.start_at.addEventListener('change', () => {
+      f.start_at.value = clamp(f.start_at.value);
+      f.end_at.min = f.start_at.value;
+      if (f.end_at.value < f.start_at.value) f.end_at.value = f.start_at.value;
+    });
+    f.end_at.addEventListener('change', () => { f.end_at.value = clamp(f.end_at.value); });
+    const range = el('p', { class: 'muted' }, `📅 Datas do evento: ${fmtRange(ev.start_at, ev.end_at)}. O serviço tem de ficar dentro deste período.`);
     const msg = el('div', { class: 'msg error', hidden: '' });
     const form = el('form', { class: 'inline-form', novalidate: '' },
-      el('h3', {}, editing ? 'Editar serviço' : isNewSub ? 'Novo subserviço' : 'Novo serviço'),
+      el('h3', {}, editing ? 'Editar serviço' : isNewSub ? 'Novo subserviço' : 'Novo serviço'), range,
       el('div', { class: 'grid2' },
         field('Tipo', f.kind), field('Descrição', f.title), field('Departamento', f.department_id),
         field('Pertence a', f.parent_id), field('Início *', f.start_at), field('Fim *', f.end_at),
@@ -412,6 +424,9 @@ window.AV_EXT.push((ctx) => {
         el('button', { type: 'button', class: 'ghost', onclick: () => box.replaceChildren() }, 'Cancelar')));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (f.start_at.value < ev.start_at || f.end_at.value > ev.end_at) {
+        msg.textContent = `As datas têm de estar entre ${fmtRange(ev.start_at, ev.end_at)}.`; msg.hidden = false; return;
+      }
       const body = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value]));
       const r = editing ? await api('PUT', `/api/services/${s.id}`, body) : await api('POST', `/api/events/${ev.id}/services`, body);
       if (!r.ok) { msg.textContent = r.data.message; msg.hidden = false; return; }
