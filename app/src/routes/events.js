@@ -13,6 +13,7 @@ const STATUSES = [['proposta', 'Proposta'], ['confirmado', 'Confirmado'], ['conc
 const KINDS = [['montagem', 'Montagem'], ['ensaio', 'Ensaio'], ['evento', 'Evento'], ['desmontagem', 'Desmontagem'], ['transporte', 'Transporte'], ['outro', 'Outro']];
 const A_STATUSES = [['solicitado', 'Solicitado'], ['marcado', 'Marcado'], ['rejeitado', 'Rejeitado'], ['cancelado', 'Cancelado']];
 const DT = (col) => `DATE_FORMAT(${col}, '%Y-%m-%dT%H:%i')`;
+const ABS_LABEL_SQL = "CASE ab.kind WHEN 'ferias' THEN 'Férias' WHEN 'folga' THEN 'Folga' WHEN 'baixa' THEN 'Baixa médica' WHEN 'formacao' THEN 'Formação' WHEN 'indisponivel' THEN 'Indisponível' ELSE 'Ausência' END";
 const DT_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -368,14 +369,16 @@ router.get('/services/:id/candidates', ah(async (req, res) => {
                FROM assignments a2 JOIN services s2 ON s2.id = a2.service_id JOIN events e2 ON e2.id = s2.event_id
               WHERE a2.person_id = p.id AND a2.status IN ('solicitado','marcado') AND s2.id <> ? AND s2.start_at < ? AND s2.end_at > ?) AS conflicts,
             (SELECT a3.status FROM assignments a3 WHERE a3.service_id = ? AND a3.person_id = p.id) AS current_status,
-            (SELECT GROUP_CONCAT(CONCAT(ab.kind, IF(ab.status = 'pedido', ' (pedido)', ''), ' ', DATE_FORMAT(ab.start_date, '%d/%m'), '–', DATE_FORMAT(ab.end_date, '%d/%m')) SEPARATOR ', ')
+            (SELECT GROUP_CONCAT(CONCAT(${ABS_LABEL_SQL}, IF(ab.status = 'pedido', ' (pedido por aprovar)', ''), ' de ', DATE_FORMAT(ab.start_date, '%d/%m'), ' a ', DATE_FORMAT(ab.end_date, '%d/%m')) SEPARATOR ', ')
                FROM absences ab WHERE ab.person_id = p.id AND ab.status IN ('aprovado','pedido')
-                AND ab.start_date <= DATE(?) AND ab.end_date >= DATE(?)) AS absent
+                AND ab.start_date <= DATE(?) AND ab.end_date >= DATE(?)) AS absent,
+            EXISTS (SELECT 1 FROM absences ab3 WHERE ab3.person_id = p.id AND ab3.status = 'aprovado'
+                AND ab3.start_date <= DATE(?) AND ab3.end_date >= DATE(?)) AS absent_blocked
        FROM people p
       WHERE ${where.join(' AND ')}
-      ORDER BY absent IS NOT NULL, in_dept DESC, best IS NULL, best DESC, conflicts IS NOT NULL, p.last_name, p.first_name
+      ORDER BY absent_blocked, absent IS NOT NULL, in_dept DESC, best IS NULL, best DESC, conflicts IS NOT NULL, p.last_name, p.first_name
       LIMIT 200`,
-    [dept, ...(skill ? [esc(skill)] : []), s.id, s.end_at, s.start_at, s.id, s.end_at, s.start_at, ...wp]);
+    [dept, ...(skill ? [esc(skill)] : []), s.id, s.end_at, s.start_at, s.id, s.end_at, s.start_at, s.end_at, s.start_at, ...wp]);
   res.json({ people: rows });
 }));
 
@@ -401,6 +404,16 @@ router.post('/services/:id/assignments', ah(async (req, res) => {
   if (!ids.length) return bad(res, 'Escolha pelo menos uma pessoa.');
   const [found] = await req.tpool.query('SELECT id, user_id FROM people WHERE id IN (?) AND is_active = 1', [ids]);
   if (found.length !== ids.length) return bad(res, 'Pessoa inválida ou inactiva.');
+  // Quem tem ausência aprovada nesse período não pode ser escalado
+  const [away] = await req.tpool.query(
+    `SELECT CONCAT_WS(' ', p.first_name, p.last_name) AS name, ${ABS_LABEL_SQL} AS kind,
+            DATE_FORMAT(ab.start_date, '%d/%m') AS f, DATE_FORMAT(ab.end_date, '%d/%m') AS t
+       FROM absences ab JOIN people p ON p.id = ab.person_id JOIN services s ON s.id = ?
+      WHERE ab.person_id IN (?) AND ab.status = 'aprovado' AND ab.start_date <= DATE(s.end_at) AND ab.end_date >= DATE(s.start_at)`,
+    [id, ids]);
+  if (away.length) {
+    return bad(res, `Não é possível escalar quem está ausente: ${away.map((a) => `${a.name} (${a.kind} de ${a.f} a ${a.t})`).join('; ')}.`);
+  }
 
   for (const p of found) {
     await req.tpool.execute(

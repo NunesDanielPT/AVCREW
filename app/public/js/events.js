@@ -467,17 +467,19 @@ window.AV_EXT.push((ctx) => {
       if (!r.data.people.length) { list.replaceChildren(el('p', { class: 'muted' }, 'Ninguém corresponde aos filtros.')); return; }
       list.replaceChildren(...r.data.people.map((p) => {
         const already = p.current_status && p.current_status !== 'cancelado' && p.current_status !== 'rejeitado';
+        const blocked = !!p.absent_blocked;
         const cb = el('input', { type: 'checkbox' });
-        cb.checked = chosen.has(p.id);
-        if (already) cb.disabled = true;
+        cb.checked = chosen.has(p.id) && !blocked;
+        if (already || blocked) cb.disabled = true;
         cb.addEventListener('change', () => { if (cb.checked) chosen.add(p.id); else chosen.delete(p.id); upd(); });
-        return el('label', { class: 'pick' + (p.conflicts || p.absent ? ' busy' : '') + (already ? ' done' : '') },
+        return el('label', { class: 'pick' + (p.conflicts || p.absent ? ' busy' : '') + (already ? ' done' : '') + (blocked ? ' blocked' : ''), title: blocked ? 'Ausente nestas datas — não pode ser escalado' : '' },
           cb,
           el('div', { class: 'grow' },
             el('strong', {}, p.name), ' ',
             el('span', { class: 'pill' }, { funcionario: 'Funcionário', freelancer: 'Freelancer', prestador: 'Prestador' }[p.type] || p.type),
             p.in_dept ? el('span', { class: 'pill on' }, 'do departamento') : '',
             already ? el('span', { class: 'pill accent' }, `já ${p.current_status}`) : '',
+            blocked ? el('span', { class: 'pill off' }, '⛔ Ausente') : '',
             !p.has_account ? el('span', { class: 'pill', title: 'Sem conta: não recebe notificações' }, 'sem conta') : '',
             el('div', { class: 'muted' }, [p.departments, p.skills].filter(Boolean).join(' · ') || 'Sem departamentos/capacidades registados'),
             p.conflicts ? el('div', { class: 'conflict' }, `⚠ Ocupado: ${p.conflicts}`) : '',

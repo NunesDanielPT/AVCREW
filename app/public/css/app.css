@@ -518,3 +518,4 @@ table.data { width: 100%; border-collapse: collapse; }
 .away-mark { font-size: 11px; font-weight: 800; color: var(--muted); }
 .lg.away { background: repeating-linear-gradient(45deg, var(--surface-3), var(--surface-3) 3px, transparent 3px, transparent 6px); border: 1px solid var(--line); }
 .conflict.absent { color: var(--err); }
+.pick.blocked { opacity: .55; cursor: not-allowed; border-color: var(--err); background: var(--err-soft); }

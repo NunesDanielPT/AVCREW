@@ -201,6 +201,42 @@
     }
     loadUsers();
 
+    // Dados de demonstração (para testes)
+    const demoPanel = el('section', { class: 'panel' });
+    view.append(demoPanel);
+    async function loadDemo() {
+      const r = await api('GET', `/api/admin/tenants/${id}/demo-data`);
+      const has = r.ok && r.data.hasDemo;
+      const msg = el('div', { class: 'msg', hidden: '' });
+      const gen = el('button', { class: 'btn-sm primary' }, '🧪 Gerar dados de demonstração');
+      const del = el('button', { class: 'btn-sm danger' }, 'Apagar dados de demonstração');
+      gen.disabled = has || t.status !== 'active';
+      del.disabled = !has;
+      const fmtCounts = (c) => Object.entries(c).map(([k, v]) => `${v} ${k}`).join(' · ');
+      gen.addEventListener('click', async () => {
+        if (!window.confirm(`Criar dados fictícios em "${t.name}"? (clientes, locais, técnicos, freelancers, viaturas, eventos com equipa, ausências, tarefas…)`)) return;
+        gen.disabled = true; gen.textContent = 'A criar…';
+        const x = await api('POST', `/api/admin/tenants/${id}/demo-data`);
+        if (!x.ok) { say(msg, x.data.message); gen.disabled = false; gen.textContent = '🧪 Gerar dados de demonstração'; return; }
+        await loadDemo();
+        toast('Dados de demonstração criados');
+        demoPanel.append(el('div', { class: 'msg success' }, `Criado: ${fmtCounts(x.data.counts)}.`));
+      });
+      del.addEventListener('click', async () => {
+        if (!window.confirm('Apagar TODOS os dados de demonstração desta empresa? (só os marcados [DEMO]; o resto fica)')) return;
+        const x = await api('DELETE', `/api/admin/tenants/${id}/demo-data`);
+        if (!x.ok) return say(msg, x.data.message);
+        await loadDemo();
+        demoPanel.append(el('div', { class: 'msg success' }, `Apagado: ${fmtCounts(x.data.counts)}.`));
+      });
+      demoPanel.replaceChildren(el('h3', {}, 'Dados de demonstração'),
+        el('p', { class: 'sub' }, has
+          ? 'Esta empresa tem dados de demonstração (marcados com [DEMO] nas notas).'
+          : 'Preenche a empresa com dados fictícios para testar: 8 clientes com contactos, 8 locais, 20 pessoas (áudio, luz, vídeo, câmaras, estruturas, motoristas) com capacidades, 6 viaturas (algumas com validades a terminar), equipamento, certificados, 8 eventos com serviços e escalas, ausências, tarefas e uma instrução de serviço. Não cria contas de acesso.'),
+        msg, el('div', { class: 'actions left' }, gen, del));
+    }
+    loadDemo();
+
     // Acções da empresa
     const susp = el('button', { class: 'btn-sm' }, t.status === 'active' ? 'Suspender empresa' : 'Reactivar empresa');
     susp.addEventListener('click', async () => {
@@ -257,6 +293,12 @@
     TENANT_DELETE_DENIED: 'Tentativa de apagar empresa recusada', TENANT_USER_UPDATED: 'Alterou conta de empresa',
     TENANT_USER_PASSWORD_RESET: 'Nova password a conta de empresa', PLATFORM_SETTINGS_UPDATED: 'Alterou definições da plataforma',
     PLATFORM_TEST_EMAIL: 'Enviou email de teste', SUPERADMIN_PROFILE_UPDATED: 'Alterou o seu perfil',
+    TENANT_DEMO_CREATED: 'Gerou dados de demonstração', TENANT_DEMO_REMOVED: 'Apagou dados de demonstração',
+    ABSENCE_CREATED: 'Registou/pediu ausência', ABSENCE_APPROVED: 'Aprovou ausência', ABSENCE_REJECTED: 'Recusou ausência',
+    ABSENCE_CANCELLED: 'Cancelou ausência', TASK_CREATED: 'Criou tarefa', TASK_UPDATED: 'Alterou tarefa', TASK_DELETED: 'Apagou tarefa',
+    FILE_UPLOADED: 'Carregou ficheiro', FILE_DELETED: 'Apagou ficheiro', INSTRUCTION_CREATED: 'Publicou instrução',
+    INSTRUCTION_UPDATED: 'Alterou instrução', INSTRUCTION_ARCHIVED: 'Arquivou instrução', INSTRUCTION_ACKED: 'Confirmou leitura de instrução',
+    SETTINGS_LOGO: 'Alterou o logotipo', SETTINGS_LOGO_REMOVED: 'Removeu o logotipo',
   };
   const isFail = (a) => /FAILED|LOCKED|BLOCKED|DENIED/.test(a);
   const device = (ua) => {

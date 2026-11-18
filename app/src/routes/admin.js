@@ -259,6 +259,34 @@ router.post('/tenants/:id/users/:uid/reset-password', ah(async (req, res) => {
   res.json({ ok: true, username: x.u.username, email: x.u.email, tempPassword, emailResult });
 }));
 
+// ---------- Dados de demonstração ----------
+router.post('/tenants/:id/demo-data', ah(async (req, res) => {
+  const t = await loadTenant(req, res); if (!t) return;
+  if (t.status !== 'active') return res.status(400).json({ error: 'VALIDATION', message: 'A empresa tem de estar activa.' });
+  let counts;
+  try {
+    counts = await require('../demo-data').generate(T.getTenantPool(t));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: 'DEMO', message: err.message });
+    throw err;
+  }
+  await adminAudit(req)('TENANT_DEMO_CREATED', { username: req.admin.username, tenantId: t.id, details: counts });
+  require('../notifications').checkTenant(t).catch(() => {});
+  res.json({ ok: true, counts });
+}));
+
+router.delete('/tenants/:id/demo-data', ah(async (req, res) => {
+  const t = await loadTenant(req, res); if (!t) return;
+  const counts = await require('../demo-data').remove(T.getTenantPool(t));
+  await adminAudit(req)('TENANT_DEMO_REMOVED', { username: req.admin.username, tenantId: t.id, details: counts });
+  res.json({ ok: true, counts });
+}));
+
+router.get('/tenants/:id/demo-data', ah(async (req, res) => {
+  const t = await loadTenant(req, res); if (!t) return;
+  res.json({ hasDemo: await require('../demo-data').hasDemo(T.getTenantPool(t)) });
+}));
+
 // ---------- Registos (por dia; guardados N dias) ----------
 async function logsFrom(db, table, req, extraCols) {
   const day = DAY_RE.test(req.query.day || '') ? req.query.day : null;
