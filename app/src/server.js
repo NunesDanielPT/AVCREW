@@ -106,7 +106,23 @@ app.use('/api', dataRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
 
 // ---- Páginas ----
-const send = (file) => (req, res) => res.sendFile(path.join(PUBLIC, file));
+// As páginas HTML levam ?v=<versão> nos ficheiros CSS/JS: em cada arranque (redeploy) a versão
+// muda e o browser é obrigado a ir buscar os ficheiros novos. As próprias páginas nunca ficam em cache.
+const fs = require('fs');
+const BUILD = Date.now().toString(36);
+const pageCache = new Map();
+function renderPage(file) {
+  if (!pageCache.has(file)) {
+    const html = fs.readFileSync(path.join(PUBLIC, file), 'utf8')
+      .replace(/(href|src)="(\/static\/[^"?]+\.(?:css|js))"/g, `$1="$2?v=${BUILD}"`);
+    pageCache.set(file, html);
+  }
+  return pageCache.get(file);
+}
+const send = (file) => (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.type('html').send(renderPage(file));
+};
 const authType = (req) => req.session && req.session.auth && req.session.auth.type;
 const onlyIf = (type, file, loginUrl) => (req, res) =>
   authType(req) === type ? send(file)(req, res) : res.redirect(loginUrl);
