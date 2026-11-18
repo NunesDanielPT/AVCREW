@@ -6,7 +6,7 @@ services:
   avcrew-db:
     build: ./db
     image: avcrew-db:latest
-    pull_policy: build
+    pull_policy: missing   # só constrói se ainda não existir (evita ir ao Docker Hub em cada redeploy)
     container_name: avcrew-db
     restart: unless-stopped
     environment:
