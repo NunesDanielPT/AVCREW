@@ -1,6 +1,6 @@
 # AVCREW — stack para Portainer
 # A base de dados fica numa rede INTERNA isolada (sem acesso à internet nem porta exposta).
-# Só a app está ligada às redes externas networksv2026 e networkpi.
+# Só a app está ligada à rede externa networkpi.
 
 services:
   avcrew-db:
@@ -60,7 +60,6 @@ services:
       - "${APP_PORT:-8090}:3000"
     networks:
       - avcrew-internal
-      - networksv2026
       - networkpi
     read_only: true
     tmpfs:
@@ -73,8 +72,6 @@ services:
 networks:
   avcrew-internal:
     internal: true
-  networksv2026:
-    external: true
   networkpi:
     external: true
 

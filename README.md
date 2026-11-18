@@ -35,7 +35,7 @@ Plataforma web de organização para empresas de audiovisuais: equipas, eventos,
 7. Entrar em `http://IP-DO-SERVIDOR:8090` com `daniel.nunes` + essa password → o sistema obriga a definir uma nova.
 
 ### Passar para produção (HTTPS — obrigatório antes de dar acesso a outras pessoas)
-- No proxy reverso (ex.: Nginx Proxy Manager, na rede `networksv2026`) criar um host com SSL (Let's Encrypt) a apontar para `avcrew-app:3000`.
+- No proxy reverso (ex.: Nginx Proxy Manager, na rede `networkpi`) criar um host com SSL (Let's Encrypt) a apontar para `avcrew-app:3000`.
 - Mudar `COOKIE_SECURE=true`, `TRUST_PROXY=1` e **remover a secção `ports`** do `docker-compose.yml`.
 
 ## Segurança implementada
