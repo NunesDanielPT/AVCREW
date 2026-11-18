@@ -255,7 +255,7 @@ async function generate(tp) {
     await tp.execute(
       `INSERT INTO time_entries (person_id, kind, assignment_id, event_id, start_at, end_at, break_minutes, note, status, decided_at)
        VALUES (?, 'servico', ?, ?, ?, DATE_ADD(?, INTERVAL ? MINUTE), ?, ?, ?, ${i % 5 === 0 ? 'NULL' : 'UTC_TIMESTAMP()'})`,
-      [a.person_id, a.id, a.event_id, a.st, a.en, extra, i % 3 === 0 ? 30 : 0, MARK, i % 5 === 0 ? 'registado' : 'aprovado']);
+      [a.person_id, a.id, a.event_id, a.st, a.en, extra, i % 3 === 0 ? 30 : 0, MARK, 'aprovado']);
     te++;
   }
   // Ponto dos funcionários nas últimas 3 semanas (dias úteis, sem serviço)
@@ -269,7 +269,7 @@ async function generate(tp) {
       if (busy.n) continue;
       await tp.execute(
         "INSERT INTO time_entries (person_id, kind, activity, start_at, end_at, break_minutes, note, status, decided_at) VALUES (?, 'ponto', 'trabalho', ?, ?, 60, ?, ?, UTC_TIMESTAMP())",
-        [p.id, dt(off, 9, (k * 7) % 30), dt(off, 18, (k * 11) % 45), MARK, off < -3 ? 'aprovado' : 'registado']);
+        [p.id, dt(off, 9, (k * 7) % 30), dt(off, 18, (k * 11) % 45), MARK, 'aprovado']);
       te++;
     }
   }

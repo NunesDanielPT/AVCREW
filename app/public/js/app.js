@@ -138,7 +138,7 @@
     }
     for (const [k, v] of Object.entries(extra)) if (!counts[k]) counts[k] = v;
     let any = 0;
-    counts.aprovar = (counts.horas || 0) + (counts.despesas || 0) + (counts.ausencias || 0);
+    counts.aprovar = (counts.despesas || 0) + (counts.ausencias || 0);
     document.querySelectorAll('#nav a[data-route], #tabbar a[data-route]').forEach((a) => {
       const key = a.dataset.route.split('/')[0];
       let b = a.querySelector('.badge');
@@ -336,12 +336,11 @@
       const kmBox = el('div');
       body.append(await window.AV_MONEY.clockCard(null, kmBox), kmBox, el('p', {}, el('a', { href: '#/horas', class: 'link-btn' }, 'Ver as minhas horas ›')));
     } },
-    approvals: { title: 'Aprovações', icon: '✔', desc: 'Horas, despesas e férias à espera de aprovação.', manager: true, render: async (body) => {
-      const [t, x, a] = await Promise.all([api('GET', '/api/time?scope=pending'), api('GET', '/api/expenses?scope=pending'), api('GET', '/api/absences?scope=pending')]);
-      const nT = t.ok ? t.data.entries.filter((e) => e.person_id !== t.data.myPersonId).length : 0;
+    approvals: { title: 'Aprovações', icon: '✔', desc: 'Despesas e férias à espera de aprovação.', manager: true, render: async (body) => {
+      const [x, a] = await Promise.all([api('GET', '/api/expenses?scope=pending'), api('GET', '/api/absences?scope=pending')]);
       const nX = x.ok ? x.data.expenses.filter((e) => e.person_id !== x.data.myPersonId).length : 0;
       const nA = a.ok ? a.data.absences.filter((e) => e.person_id !== a.data.myPersonId).length : 0;
-      const items = [[nT, 'registo(s) de horas', '#/horas'], [nX, 'despesa(s)', '#/despesas'], [nA, 'pedido(s) de ausência', '#/ausencias']].filter(([n]) => n);
+      const items = [[nX, 'despesa(s)', '#/aprovar'], [nA, 'pedido(s) de ausência', '#/aprovar']].filter(([n]) => n);
       body.append(listBody(items.map(([n, l, h]) => linkItem(h, `${n} ${l}`, 'por aprovar', 'warn')), 'Nada por aprovar. 👍'));
     } },
     vacation: { title: 'As minhas férias', icon: '🏖', desc: 'Dias de férias disponíveis este ano.', render: async (body) => {

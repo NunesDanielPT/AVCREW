@@ -321,7 +321,7 @@ window.AV_EXT.push((ctx) => {
     const formBox = el('div'); const box = el('div');
     const clock = await clockCard(() => load());
     const items = [['mine', 'Os meus registos'], ['banco', 'Banco de horas']];
-    if (isMgr()) items.splice(1, 0, ['pending', 'Por aprovar'], ['team', 'Equipa']);
+    if (isMgr()) items.splice(1, 0, ['team', 'Equipa']);
     const bar = tabsBar(items, tab, (v) => { tab = v; load(); });
     const period = periodPicker(from, to, (a, b) => { from = a; to = b; load(); });
     view.append(clock, formBox, bar, period, box);
@@ -329,8 +329,8 @@ window.AV_EXT.push((ctx) => {
 
     function entryRow(t, data, selectable, chk) {
       const mine = t.person_id === data.myPersonId;
-      const canEdit = !t.invoice_id && (isMgr() || (mine && t.status === 'registado'));
-      const acts = el('div', { class: 'my-actions' }, pill(STATUS_T, t.status));
+      const canEdit = !t.invoice_id && (isMgr() || (mine && (Date.now() - new Date(t.start_at).getTime()) < 7 * 864e5));
+      const acts = el('div', { class: 'my-actions' });
       if (t.invoice_id) acts.append(el('span', { class: 'pill accent' }, 'Faturado'));
       if (!t.end_at) acts.append(el('span', { class: 'pill warn' }, 'Em curso'));
       if (canEdit && t.end_at) {
@@ -359,7 +359,7 @@ window.AV_EXT.push((ctx) => {
       const head = el('div', { class: 'toolbar' },
         el('div', { class: 'grow sum-line' },
           el('span', {}, 'Total: ', el('strong', {}, hm(sum(['registado', 'aprovado'])))),
-          el('span', { class: 'muted' }, ` · aprovado ${hm(sum(['aprovado']))} · por aprovar ${hm(sum(['registado']))}`)),
+          el('span', { class: 'muted' }, ` · ${done.length} registo(s)`)),
         tab !== 'pending' ? csvLink('horas', from, to, tab === 'mine' ? '&scope=mine' : '') : '');
       if (tab === 'pending' && data.entries.length) {
         const checks = new Map();
@@ -396,22 +396,21 @@ window.AV_EXT.push((ctx) => {
       const rows = data.people;
       const tbody = el('tbody', {}, ...rows.map((p) => el('tr', {},
         el('td', {}, p.name, el('span', { class: 'muted' }, ` · ${p.type}`)),
-        el('td', {}, hm(p.planned)), el('td', {}, hm(p.worked)), el('td', {}, hm(p.approved)),
-        el('td', {}, p.pending ? el('span', { class: 'pill warn' }, String(p.pending)) : '0'),
+        el('td', {}, hm(p.planned)), el('td', {}, hm(p.worked)),
         el('td', {}, p.expected === null ? el('span', { class: 'muted' }, '—') : `${hm(p.expected)} (${p.workdays} d.)`),
         el('td', {}, p.balance === null ? '' : el('strong', { class: p.balance < 0 ? 'neg' : 'pos' }, (p.balance > 0 ? '+' : '') + hm(p.balance))))));
       const TYPE_T = { funcionario: 'Funcionário', freelancer: 'Freelancer', prestador: 'Prestador' };
       const exportCsv = () => exportTable(`banco-horas_${data.month}`, [{ name: 'Banco de horas', title: `Banco de horas — ${data.month.slice(5)}/${data.month.slice(0, 4)}`,
         subtitle: 'Esperado = horas semanais ÷ 5 × dias úteis (sem ausências aprovadas). Saldo = registado − esperado.',
         columns: [{ header: 'Pessoa', type: 'text', total: 'label' }, { header: 'Tipo', type: 'text' }, { header: 'Planeado', type: 'duration', total: 'sum' },
-          { header: 'Registado', type: 'duration', total: 'sum' }, { header: 'Aprovado', type: 'duration', total: 'sum' }, { header: 'Por aprovar', type: 'int', total: 'sum' },
+          { header: 'Registado', type: 'duration', total: 'sum' },
           { header: 'Dias úteis', type: 'int' }, { header: 'Esperado', type: 'duration', total: 'sum' }, { header: 'Saldo (h)', type: 'hours', total: 'sum' }],
-        rows: rows.map((p) => [p.name, TYPE_T[p.type] || p.type, p.planned, p.worked, p.approved, p.pending, p.expected === null ? null : p.workdays, p.expected, p.balance === null ? null : Math.round((p.balance / 60) * 100) / 100]) }]);
+        rows: rows.map((p) => [p.name, TYPE_T[p.type] || p.type, p.planned, p.worked, p.expected === null ? null : p.workdays, p.expected, p.balance === null ? null : Math.round((p.balance / 60) * 100) / 100]) }]);
       box.replaceChildren(el('div', { class: 'card' },
         el('div', { class: 'toolbar' }, el('h2', { class: 'grow' }, 'Banco de horas'), monthSel, el('button', { class: 'ghost', onclick: exportCsv }, '⬇ Excel'), printBtn()),
         el('p', { class: 'muted' }, 'Esperado = horas semanais contratadas ÷ 5 × dias úteis do mês (sem fins de semana e sem ausências aprovadas). Saldo = registado − esperado. Defina as horas semanais na ficha da pessoa.'),
         rows.length ? el('div', { class: 'table-scroll' }, el('table', { class: 'data static' },
-          el('thead', {}, el('tr', {}, ...['Pessoa', 'Planeado', 'Registado', 'Aprovado', 'Por aprovar', 'Esperado', 'Saldo'].map((h) => el('th', {}, h)))), tbody))
+          el('thead', {}, el('tr', {}, ...['Pessoa', 'Planeado', 'Registado', 'Esperado', 'Saldo'].map((h) => el('th', {}, h)))), tbody))
           : el('p', { class: 'muted' }, 'Sem dados.')));
     }
 
@@ -846,19 +845,16 @@ window.AV_EXT.push((ctx) => {
       const { ok, data } = await api('GET', `/api/time?scope=team&event=${eventId}`);
       if (!ok) { hrsCard.replaceChildren(errorBox(data.message)); return; }
       const done = data.entries.filter((t) => t.end_at);
-      const pend = done.filter((t) => t.status === 'registado');
+
       const byP = new Map();
       for (const t of done) { if (t.status === 'rejeitado') continue; const k = t.person; byP.set(k, (byP.get(k) || 0) + t.minutes); }
       hrsCard.replaceChildren(el('div', { class: 'section-head' }, el('h2', {}, 'Horas da equipa'),
-        pend.length ? el('button', { class: 'btn sm', onclick: async () => {
-          const r = await api('POST', '/api/time/decide', { ids: pend.map((t) => t.id), approve: true });
-          toast(r.ok ? `${r.data.count} registo(s) aprovado(s)` : r.data.message); loadHrs();
-        } }, `✔ Aprovar horas (${pend.length})`) : ''),
+        el('a', { class: 'ghost sm', href: '#/horas' }, 'Corrigir horas ›')),
         done.length ? el('div', { class: 'hours-sum' }, ...[...byP].sort((a, b) => b[1] - a[1]).map(([n, m]) => el('div', {}, el('span', {}, n), el('strong', {}, hm(m)))))
           : el('p', { class: 'muted' }, 'Ainda sem horas registadas neste evento.'),
         data.entries.length ? el('details', {}, el('summary', {}, `Ver registos (${data.entries.length})`),
           ...data.entries.map((t) => el('div', { class: 'mini-row' }, el('span', {}, `${t.person} · ${fmtD(t.start_at).slice(0, 5)} ${fmtT(t.start_at)}–${t.end_at ? fmtT(t.end_at) : '…'}`),
-            el('span', {}, t.end_at ? hm(t.minutes) : 'em curso', ' ', pill(STATUS_T, t.status))))) : '');
+            el('span', {}, t.end_at ? hm(t.minutes) : 'em curso')))) : '');
     }
     loadExp(); if (isMgr()) loadHrs();
     return wrap;
@@ -899,30 +895,11 @@ window.AV_EXT.push((ctx) => {
   async function approveView() {
     setTitle('Aprovar');
     if (!isMgr()) { view.append(errorBox('Só para responsáveis.')); return; }
-    const hBox = el('div', { class: 'card' }); const xBox = el('div', { class: 'card' }); const aBox = el('div', { class: 'card' });
+    const xBox = el('div', { class: 'card' }); const aBox = el('div', { class: 'card' });
     const formBox = el('div');
-    view.append(formBox, hBox, xBox, aBox);
+    view.append(formBox, xBox, aBox);
     const note = () => { const n = window.prompt('Motivo (enviado à pessoa):'); return n; };
 
-    async function loadH() {
-      const { ok, data } = await api('GET', '/api/time?scope=pending');
-      if (!ok) { hBox.replaceChildren(errorBox(data.message)); return; }
-      const list = data.entries.filter((t) => t.person_id !== data.myPersonId || lvl() >= 80);
-      const total = list.reduce((sum, t) => sum + t.minutes, 0);
-      hBox.replaceChildren(el('div', { class: 'section-head' }, el('h2', {}, `⏱ Horas (${list.length})`),
-        list.length ? el('button', { class: 'btn sm', onclick: async () => {
-          if (!window.confirm(`Aprovar ${list.length} registo(s), ${hm(total)} no total?`)) return;
-          const r = await api('POST', '/api/time/decide', { ids: list.map((t) => t.id), approve: true }); toast(r.ok ? `${r.data.count} aprovado(s)` : r.data.message); loadH(); ctx.loadNotifications();
-        } }, '✔ Aprovar todas') : ''),
-        list.length ? el('div', {}, ...list.slice(0, 60).map((t) => el('div', { class: 'appr-row' },
-          el('div', { class: 'grow' }, el('strong', {}, t.person), el('small', { class: 'muted' }, ` ${fmtD(t.start_at).slice(0, 5)} ${fmtT(t.start_at)}–${fmtT(t.end_at)} · ${t.activity ? ACT_LABEL[t.activity] : KIND_T[t.kind]}${t.event_code ? ' · ' + t.event_code : ''}`),
-            t.planned_start ? el('small', { class: 'muted block' }, `Planeado ${fmtT(t.planned_start)}–${fmtT(t.planned_end)}`) : '', t.note ? el('small', { class: 'block' }, `“${t.note}”`) : ''),
-          el('strong', { class: 'appr-val' }, hm(t.minutes)),
-          el('div', { class: 'appr-btns' },
-            el('button', { class: 'btn sm', 'aria-label': 'Aprovar', onclick: async () => { const r = await api('POST', '/api/time/decide', { ids: [t.id], approve: true }); toast(r.ok ? 'Aprovado' : r.data.message); loadH(); } }, '✔'),
-            el('button', { class: 'ghost sm', 'aria-label': 'Recusar', onclick: async () => { const n = note(); if (n === null) return; const r = await api('POST', '/api/time/decide', { ids: [t.id], approve: false, note: n }); toast(r.ok ? 'Recusado' : r.data.message); loadH(); } }, '✖')))))
-          : el('p', { class: 'muted' }, 'Nada por aprovar. 👍'));
-    }
     async function loadX() {
       const { ok, data } = await api('GET', '/api/expenses?scope=pending');
       if (!ok) { xBox.replaceChildren(errorBox(data.message)); return; }
@@ -950,7 +927,7 @@ window.AV_EXT.push((ctx) => {
             el('button', { class: 'ghost sm', onclick: async () => { const n = note(); if (n === null) return; const r = await api('POST', `/api/absences/${a.id}/decide`, { approve: false, note: n }); toast(r.ok ? 'Recusado' : r.data.message); loadA(); } }, '✖')))))
           : el('p', { class: 'muted' }, 'Nada por aprovar. 👍'));
     }
-    loadH(); loadX(); loadA();
+    loadX(); loadA();
   }
 
   // ---------------- Página: Estatísticas ----------------
@@ -1015,7 +992,7 @@ window.AV_EXT.push((ctx) => {
       const T = (k) => ({ hours: 'hours', approved: 'hours' }[k] || 'int');
       const simple = (name, title, h1, h2, rows, type = 'int') => ({ name, title, subtitle: per,
         columns: [{ header: h1, type: 'text', total: 'label' }, { header: h2, type, total: 'sum' }], rows: rows.map((r) => [r.k, r.n]) });
-      const P = [['name', 'Pessoa'], ['days', 'Dias trabalhados'], ['hours', 'Horas'], ['approved', 'Horas aprovadas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km conduzidos']];
+      const P = [['name', 'Pessoa'], ['days', 'Dias trabalhados'], ['hours', 'Horas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km conduzidos']];
       const D = [['name', 'Departamento'], ['people', 'Pessoas'], ['days', 'Dias com trabalho'], ['person_days', 'Dias-pessoa'], ['hours', 'Horas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km']];
       const tab = (name, title, cols, rows) => ({ name, title, subtitle: per,
         columns: cols.map(([k, h], i) => ({ header: h, type: i === 0 ? 'text' : T(k), total: i === 0 ? 'label' : 'sum' })), rows: rows.map((r) => cols.map(([k]) => r[k])) });
@@ -1057,7 +1034,7 @@ window.AV_EXT.push((ctx) => {
           card('Quilómetros por mês', columns(data.kmByMonth), true),
           card('Quilómetros por viatura', bars(data.kmByVehicle, { valueFmt: (v) => `${num(v, 0)} km` }))),
         statTable('Por pessoa', 'pessoas', data.people,
-          [['name', 'Pessoa'], ['days', 'Dias trabalhados'], ['hours', 'Horas'], ['approved', 'Horas aprovadas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km conduzidos']], () => `${fmtD(from)} a ${fmtD(to)}`),
+          [['name', 'Pessoa'], ['days', 'Dias trabalhados'], ['hours', 'Horas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km conduzidos']], () => `${fmtD(from)} a ${fmtD(to)}`),
         statTable('Por departamento', 'departamentos', data.departments,
           [['name', 'Departamento'], ['people', 'Pessoas'], ['days', 'Dias com trabalho'], ['person_days', 'Dias-pessoa'], ['hours', 'Horas'], ['events', 'Eventos'], ['event_days', 'Dias de evento'], ['km', 'Km']], () => `${fmtD(from)} a ${fmtD(to)}`),
         el('div', { class: 'toolbar no-print' }, el('span', { class: 'muted grow' }, 'Exportar dados do período:'),
@@ -1080,7 +1057,7 @@ window.AV_EXT.push((ctx) => {
           el('div', { class: 'tile' }, el('span', { class: 'n' }, eur(data.labourCost + data.expenses)), el('span', { class: 'l' }, 'custo total registado'))),
         data.people.length ? el('table', { class: 'data static' },
           el('thead', {}, el('tr', {}, ...['Pessoa', 'Horas', 'Dias', 'Custo'].map((h) => el('th', {}, h)))),
-          el('tbody', {}, ...data.people.map((p) => el('tr', {}, el('td', {}, p.name, p.pending ? el('span', { class: 'pill warn' }, ' por aprovar') : ''), el('td', {}, num(p.hours, 2)), el('td', {}, String(p.days)), el('td', {}, eur(p.cost)))))) : '',
+          el('tbody', {}, ...data.people.map((p) => el('tr', {}, el('td', {}, p.name), el('td', {}, num(p.hours, 2)), el('td', {}, String(p.days)), el('td', {}, eur(p.cost)))))) : '',
         el('p', { class: 'muted small' }, 'Planeado = duração dos serviços marcados × valor/hora. Registado = horas registadas × valor/hora (ou dias × valor/dia).'));
     });
     return card;

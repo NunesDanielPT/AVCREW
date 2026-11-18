@@ -6,7 +6,7 @@ window.AV_HELP = (() => {
   const ROLES = [
     { level: 80, name: 'Admin', short: 'Admin', desc: 'Dono da conta da empresa. Pode tudo dentro da empresa, incluindo definições, logotipo e gerir outros Admins.' },
     { level: 60, name: 'Moderação', short: 'Moder.', desc: 'Gestão e finanças: tudo o que o Header faz, mais apagar, valores (€), faturação, estatísticas e saldos de férias.' },
-    { level: 50, name: 'Header', short: 'Header', desc: 'Chefe de equipa / produção: cria eventos, escala pessoas, gere dados base e aprova horas, despesas e férias.' },
+    { level: 50, name: 'Header', short: 'Header', desc: 'Chefe de equipa / produção: cria eventos, escala pessoas, gere dados base, aprova despesas e férias e corrige horas.' },
     { level: 20, name: 'Funcionário', short: 'Func.', desc: 'Equipa da casa: vê os seus serviços, regista ponto, despesas e km, pede férias (tem saldo de férias).' },
     { level: 10, name: 'Freelancer', short: 'Freel.', desc: 'Colaborador externo: vê os seus serviços, regista ponto, despesas de refeição e vê os seus pagamentos.' },
   ];
@@ -17,7 +17,7 @@ window.AV_HELP = (() => {
       ['Ecrã "Hoje": iniciar/terminar trabalho (evento, viagem, condução, armazém)', [Y, Y, Y, Y, Y], 'Condução só aparece a quem é motorista de uma viatura num evento de hoje.'],
       ['Corrigir a hora de entrada/saída do ponto (até 16 h para trás)', [Y, Y, Y, Y, Y]],
       ['Os meus serviços: aceitar / recusar pedidos', [Y, Y, Y, Y, Y]],
-      ['Registar horas à mão (serviço ou manual)', [Y, Y, Y, O, O], 'Funcionário/Freelancer: só as suas. Responsáveis: de qualquer pessoa.'],
+      ['Registar e corrigir horas (as horas não precisam de aprovação)', [Y, Y, Y, O, O], 'Funcionário/Freelancer: só as suas, e corrigir até 7 dias depois. Responsáveis: de qualquer pessoa, a qualquer altura.'],
       ['Registar quilómetros da viatura', [Y, Y, Y, O, O], 'Os próprios registos podem ser alterados durante 7 dias.'],
       ['Lançar despesas com foto da fatura', [Y, Y, Y, O, O], 'Freelancers só lançam refeições. Refeição exige sempre foto.'],
       ['Pedir férias / folgas / ausências', [Y, Y, Y, Y, Y], 'Férias só até ao saldo disponível (funcionários).'],
@@ -40,7 +40,7 @@ window.AV_HELP = (() => {
       ['Custos do evento (planeado vs registado)', [Y, Y, N, N, N]],
     ] },
     { area: 'Aprovações', items: [
-      ['Aprovar / recusar horas', [Y, Y, Y, N, N], 'Ninguém aprova as suas próprias horas, excepto o Admin.'],
+      ['Ver e corrigir as horas da equipa (sem aprovação nem notificações)', [Y, Y, Y, N, N]],
       ['Aprovar / recusar despesas (uma a uma ou "Aprovar todas" no evento)', [Y, Y, Y, N, N]],
       ['Aprovar / recusar férias e ausências', [Y, Y, Y, N, N]],
       ['Marcar férias/folgas a alguém (ficam logo aprovadas)', [Y, Y, Y, N, N], 'Pode forçar acima do saldo, com aviso.'],
@@ -101,7 +101,7 @@ window.AV_HELP = (() => {
       'Esqueceu-se de marcar? Mude a "Hora de entrada" antes de começar (até 16 horas para trás).',
       'Para trocar de actividade (ex.: acabou a viagem e começa o evento) use "⇄ Mudar" — fecha uma e abre a outra à mesma hora.',
       'No fim toque em "■ Terminar": confirme a hora de saída e as pausas. Se estava a conduzir, indique os km do conta-quilómetros.',
-      'As horas ficam "Por aprovar" até um responsável aprovar. Pode ver tudo em "Livro de ponto & horas".',
+      'As horas ficam registadas logo (não precisam de aprovação). Pode ver e corrigir os seus registos em "Livro de ponto & horas" durante 7 dias; depois disso, peça a um responsável.',
     ] },
     { id: 'calendario', icon: '📅', title: 'Usar o calendário', minLevel: 0, steps: [
       'No painel "Vistas e filtros" escolha: Vista anual, mensal, semanal ou em barras (Dia, Semana, Mês). Os responsáveis têm também o Planeamento.',
@@ -145,13 +145,13 @@ window.AV_HELP = (() => {
       'Em "Viaturas" escolha a viatura e o motorista — só assim essa pessoa pode iniciar "Condução" no ponto.',
       'Carregue documentos (rider, planta, horário…) e escolha quem os vê (equipa / só responsáveis, por departamento).',
     ] },
-    { id: 'aprovar', icon: '✔', title: 'Aprovar horas, despesas e férias', minLevel: 50, steps: [
-      'Os números no menu mostram o que está por aprovar; o widget "Aprovações" no Painel também.',
-      'Horas: "Livro de ponto & horas" › "Por aprovar": seleccione e "Aprovar seleccionados" (ou recuse com motivo).',
+    { id: 'aprovar', icon: '✔', title: 'Aprovar despesas e férias; corrigir horas', minLevel: 50, steps: [
+      'Os números no menu (e o botão "Aprovar" no telemóvel) mostram as despesas e férias por aprovar.',
+      'Horas: não precisam de aprovação. Em "Livro de ponto & horas" › "Equipa" pode consultar e "Editar" qualquer registo quando for preciso.',
       'Despesas: dentro do evento, em "Despesas da equipa", veja as fotos e aprove uma a uma ou "Aprovar todas".',
       'No fim do evento use "📄 Relatório PDF" (tabela + fotos) ou "⬇ Excel + fotos (ZIP)" para a contabilidade.',
       'Férias: "Férias & ausências" › "Pedidos para aprovar". Para marcar férias/folga a alguém, use "+ Pedir / marcar ausência" e escolha a pessoa.',
-      'Não pode aprovar o que é seu (excepto o Admin).',
+      'Não pode aprovar as suas próprias despesas e férias (excepto o Admin).',
     ] },
     { id: 'acessos', icon: '🔑', title: 'Dar acesso a uma pessoa', minLevel: 50, steps: [
       'Crie primeiro a ficha em "Dados base › Pessoas" (tipo: funcionário, freelancer ou prestador).',

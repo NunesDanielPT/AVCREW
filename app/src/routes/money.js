@@ -239,7 +239,8 @@ async function loadEntry(req, res) {
   if (!t) { res.status(404).json({ error: 'NOT_FOUND', message: 'Registo não encontrado.' }); return null; }
   if (t.user_id !== req.user.id && !isMgr(req)) { forbid(res); return null; }
   if (t.invoice_id) { bad(res, 'Este registo já foi incluído numa faturação e não pode ser alterado.'); return null; }
-  if (t.user_id === req.user.id && !isMgr(req) && t.status !== 'registado') { bad(res, 'Registo já aprovado/recusado: peça a um responsável para o alterar.'); return null; }
+  // Sem aprovação: a própria pessoa corrige os seus registos durante 7 dias; depois, só um responsável
+  if (t.user_id === req.user.id && !isMgr(req) && (Date.now() - new Date(t.start_at).getTime()) > 7 * 864e5) { bad(res, 'Só pode corrigir registos dos últimos 7 dias. Peça a um responsável.'); return null; }
   return t;
 }
 
@@ -248,9 +249,9 @@ router.put('/time/:id', ah(async (req, res) => {
   const { v, err } = await validateEntry(req, { ...req.body, person_id: t.person_id }, t);
   if (err) return bad(res, err);
   await req.tpool.execute(
-    "UPDATE time_entries SET start_at = ?, end_at = ?, break_minutes = ?, assignment_id = ?, event_id = ?, note = ?, status = 'registado', decided_by = NULL, decided_at = NULL WHERE id = ?",
+    "UPDATE time_entries SET start_at = ?, end_at = ?, break_minutes = ?, assignment_id = ?, event_id = ?, note = ?, status = 'aprovado' WHERE id = ?",
     [v.start_at, v.end_at, v.break_minutes, v.assignment_id, v.event_id, v.note, t.id]);
-  await audit(req, 'TIME_UPDATED', { id: t.id });
+  await audit(req, 'TIME_UPDATED', { id: t.id, person: t.person_id, by: isMgr(req) && t.user_id !== req.user.id ? 'responsável' : 'próprio' });
   res.json({ ok: true });
 }));
 
@@ -357,7 +358,6 @@ router.get('/badges', ah(async (req, res) => {
   if (isMgr(req)) {
     const not80 = req.user.role_level >= 80 ? '' : ' AND (p.user_id IS NULL OR p.user_id <> ?)';
     const self = req.user.role_level >= 80 ? [] : [req.user.id];
-    out.horas = await one(`SELECT COUNT(*) AS n FROM time_entries te JOIN people p ON p.id = te.person_id WHERE te.status = 'registado' AND te.end_at IS NOT NULL${not80}`, self);
     out.despesas = await one(`SELECT COUNT(*) AS n FROM expenses x JOIN people p ON p.id = x.person_id WHERE x.status = 'pendente'${not80}`, self);
     out.ausencias = await one(`SELECT COUNT(*) AS n FROM absences a JOIN people p ON p.id = a.person_id WHERE a.status = 'pedido'${not80}`, self);
   }
@@ -889,16 +889,15 @@ router.get('/export/:name', ah(async (req, res) => {
       `${TE_SELECT} WHERE te.start_at >= ? AND te.start_at < DATE_ADD(?, INTERVAL 1 DAY) ${all ? '' : 'AND te.person_id = ?'} ORDER BY person, te.start_at`,
       all ? [from, to] : [from, to, me ? me.id : 0]);
     const data = rows.map((r) => [r.person, r.start_at.slice(0, 10), r.start_at.slice(11), r.end_at ? r.end_at.slice(11) : '', r.break_minutes || null, r.end_at ? num(r.minutes) : null,
-      r.activity ? ACT_T[r.activity] : KIND_T[r.kind], r.event_code ? `${r.event_code} · ${r.event_title}` : '', r.vehicle || '', ST_T[r.status] || r.status, r.note || '']);
+      r.activity ? ACT_T[r.activity] : KIND_T[r.kind], r.event_code ? `${r.event_code} · ${r.event_title}` : '', r.vehicle || '', r.note || '']);
     return sendXlsx(res, `horas_${stamp}.xlsx`, { sheets: [
       { name: 'Horas', title: 'Registo de horas', subtitle: sub,
         columns: [{ header: 'Pessoa', type: 'text', total: 'label' }, { header: 'Data', type: 'date' }, { header: 'Entrada', type: 'time' }, { header: 'Saída', type: 'time' },
           { header: 'Pausa (min)', type: 'int' }, { header: 'Horas', type: 'duration', total: 'sum' }, { header: 'Tipo', type: 'text' }, { header: 'Evento', type: 'text' },
-          { header: 'Viatura', type: 'text' }, { header: 'Estado', type: 'status' }, { header: 'Nota', type: 'text' }],
+          { header: 'Viatura', type: 'text' }, { header: 'Nota', type: 'text' }],
         rows: data, notes: ['Horas em h:mm, já descontadas as pausas. Os totais acompanham os filtros.'] },
       summarySheet('Resumo por pessoa', 'Horas por pessoa', sub, 'Pessoa', rows.filter((r) => r.end_at && r.status !== 'rejeitado'), (r) => r.person, [
         { header: 'Horas', type: 'duration', value: (r) => num(r.minutes) },
-        { header: 'Horas aprovadas', type: 'duration', value: (r) => (r.status === 'aprovado' ? num(r.minutes) : 0) },
       ]),
     ] });
   }
