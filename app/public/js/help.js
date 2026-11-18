@@ -65,7 +65,9 @@ window.AV_HELP = (() => {
       ['Banco de horas da equipa', [Y, Y, Y, O, O]],
     ] },
     { area: 'Finanças e relatórios', items: [
-      ['Faturação de freelancers/prestadores', [Y, Y, N, N, O], 'O freelancer vê "Os meus pagamentos" (documentos emitidos/pagos).'],
+      ['Enviar faturas / recibos verdes (com os eventos a que se referem)', [N, N, N, N, O], 'Só freelancers e prestadores. Podem editar ou apagar enquanto está "Em análise".'],
+      ['Separador "Freelancers": faturas por evento, marcar Em análise / Paga / Recusada', [Y, Y, N, N, N]],
+      ['Apuramento de horas de freelancers (documentos internos)', [Y, Y, N, N, O], 'O freelancer vê os seus documentos emitidos/pagos.'],
       ['Estatísticas (pessoas, departamentos, km, clientes…)', [Y, Y, N, N, N]],
       ['Exportar Excel: horas, despesas e km', [Y, Y, Y, O, O], 'Funcionário/Freelancer exportam só os seus.'],
       ['Exportar Excel: eventos', [Y, Y, Y, N, N]],
@@ -115,7 +117,7 @@ window.AV_HELP = (() => {
       'Quando é escalado recebe uma notificação. Abra "Os meus serviços".',
       'Em "À espera da sua resposta" toque em "Aceitar" ou "Recusar" (pode dizer o motivo).',
       'Se já aceitou e afinal não pode, use "Já não posso" — o responsável é avisado.',
-      'Toque no nome do evento para ver horários, local (com morada) e os documentos da equipa.',
+      'Toque no nome do evento para ver horários, local (com morada) e os documentos da equipa: "👁 Ver" abre, "⬇ Descarregar" guarda (no telemóvel abre o menu para Guardar em Ficheiros, WhatsApp, email…).',
       'Depois do serviço, use "⏱ Registar horas" se não marcou o ponto.',
     ] },
     { id: 'despesas', icon: '🧾', title: 'Lançar despesas com foto da fatura', minLevel: 0, steps: [
@@ -124,6 +126,13 @@ window.AV_HELP = (() => {
       'Toque em "📷 Tirar foto" e fotografe a fatura (a imagem é reduzida automaticamente para poupar dados).',
       'Indique o valor (para quilómetros pode deixar vazio: é calculado pelos km × valor/km da sua ficha).',
       'Guarde: fica "Por aprovar". Recebe um aviso quando for aprovada ou recusada.',
+    ] },
+    { id: 'faturas', icon: '🧾', title: 'Freelancers: enviar uma fatura', minLevel: 0, steps: [
+      'Abra "Faturas" (barra de baixo no telemóvel) e toque em "+ Nova fatura".',
+      'Tire uma foto à fatura ou junte o PDF do recibo verde.',
+      'Escreva o número, a data e o valor total.',
+      'Escolha os eventos a que se refere: a lista mostra os eventos em que trabalhou. Use "Todos de novembro" ou "Todos de outubro" para escolher o mês inteiro. Os que já foram faturados aparecem marcados.',
+      'Envie: fica "Em análise". Recebe um aviso quando for marcada como paga (ou recusada, com o motivo).',
     ] },
     { id: 'km', icon: '🚐', title: 'Quilómetros da viatura', minLevel: 0, steps: [
       'Ao terminar uma condução no ponto, escreva os km que o conta-quilómetros marca — a distância é calculada.',
@@ -165,6 +174,12 @@ window.AV_HELP = (() => {
       'Faturação: "Faturação freelancers" › "Por faturar" mostra horas e despesas aprovadas no período. "Criar documento" bloqueia esses registos.',
       'Depois marque "Emitida" e, quando pagar, "Paga" (anexe o recibo verde). O freelancer é avisado e vê em "Os meus pagamentos".',
       'Se houver um erro, "Anular" devolve as horas e despesas a "por faturar".',
+    ] },
+    { id: 'freelancers', icon: '💶', title: 'Pagar faturas de freelancers', minLevel: 60, steps: [
+      'Abra "Freelancers (faturas)". "Por evento" mostra, em cada evento, os freelancers que lá trabalharam e se a fatura está em falta, em análise ou paga.',
+      'No separador "Faturas" vê cada fatura com a foto/PDF e os eventos. Marque "✔ Paga" (indica a data), "Em análise" ou "Recusar" (com motivo). O freelancer é avisado.',
+      'Dentro de cada evento aparece também a secção "Faturas de freelancers".',
+      'Use o filtro de estado e as datas, e "⬇ Excel" para enviar à contabilidade.',
     ] },
     { id: 'saldos', icon: '📅', title: 'Saldos de férias da equipa', minLevel: 60, steps: [
       '"Férias & ausências" › "Saldos de férias": direito, transitados, gozados, pendentes e disponíveis por pessoa.',

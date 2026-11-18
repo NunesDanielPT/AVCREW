@@ -95,6 +95,7 @@
       sync();
     });
   }
+  document.querySelectorAll('[data-ptype]').forEach((n) => { if (!n.dataset.ptype.split(',').includes(state.me.personType)) n.remove(); });
   document.querySelectorAll('[data-max-level]').forEach((n) => { if (state.me.role.level > Number(n.dataset.maxLevel)) n.remove(); });
 
   $('logout').addEventListener('click', AV.logout);
@@ -111,7 +112,8 @@
     const mgr = state.me.role.level >= 50;
     const items = mgr
       ? [['hoje', '⏱', 'Hoje'], ['calendario', '📅', 'Calendário'], ['aprovar', '✔', 'Aprovar'], ['eventos', '🎤', 'Eventos']]
-      : [['hoje', '⏱', 'Hoje'], ['meus-servicos', '🗓', 'Serviços'], ['despesas', '🧾', 'Despesas'], ['ausencias', '🏖', 'Férias']];
+      : [['hoje', '⏱', 'Hoje'], ['calendario', '📅', 'Calendário'], ['meus-servicos', '🗓', 'Serviços'],
+        ['freelancer', 'prestador'].includes(state.me.personType) ? ['faturas', '🧾', 'Faturas'] : ['despesas', '🧾', 'Despesas']];
     bar.replaceChildren(...items.map(([r, ic, t]) => el('a', { href: `#/${r}`, 'data-route': r }, el('span', { class: 'tb-i' }, ic), el('span', { class: 'tb-l' }, t))),
       el('button', { type: 'button', class: 'more', onclick: () => { $('side').classList.add('open'); $('scrim').classList.add('open'); } }, el('span', { class: 'tb-i' }, '☰'), el('span', { class: 'tb-l' }, 'Mais')));
   }

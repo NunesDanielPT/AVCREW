@@ -47,6 +47,10 @@ async function canSee(req, f) {
     return !!x;
   }
   if (f.scope === 'invoice') {
+    if (f.uploaded_by === req.user.id) return true;
+    const [[fi]] = await req.tpool.execute(
+      'SELECT 1 AS ok FROM freelancer_invoices x JOIN people p ON p.id = x.person_id WHERE x.file_id = ? AND p.user_id = ?', [f.id, req.user.id]);
+    if (fi) return true;
     const [[i]] = await req.tpool.execute(
       "SELECT 1 AS ok FROM invoices i JOIN people p ON p.id = i.person_id WHERE i.file_id = ? AND p.user_id = ? AND i.status <> 'rascunho'", [f.id, req.user.id]);
     return !!i;
@@ -66,7 +70,12 @@ router.post('/files', ah(async (req, res) => {
   const scope = ['event', 'record', 'instruction', 'expense', 'invoice'].includes(req.query.scope) ? req.query.scope : null;
   if (!scope) return res.status(400).json({ error: 'VALIDATION', message: 'Destino inválido.' });
   // Recibos de despesas: qualquer utilizador; documentos de faturação: Moderação e Admin; resto: responsáveis
-  const need = scope === 'expense' ? 0 : scope === 'invoice' ? 60 : MANAGE;
+  let need = scope === 'expense' ? 0 : scope === 'invoice' ? 60 : MANAGE;
+  // Faturas: também os próprios freelancers/prestadores (para enviarem as suas)
+  if (scope === 'invoice' && req.user.role_level < 60) {
+    const [[p]] = await req.tpool.execute("SELECT type FROM people WHERE user_id = ?", [req.user.id]);
+    if (p && ['freelancer', 'prestador'].includes(p.type)) need = 0;
+  }
   if (req.user.role_level < need) return res.status(403).json({ error: 'FORBIDDEN', message: 'Sem permissão.' });
   const scopeId = ['record', 'expense', 'invoice'].includes(scope) ? null : pid(req.query.scopeId);
   if (scope === 'event') {

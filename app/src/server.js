@@ -25,6 +25,7 @@ const teamRoutes = require('./routes/team');
 const moneyRoutes = require('./routes/money');
 const kmRoutes = require('./routes/km');
 const pushRoutes = require('./routes/push');
+const finvoiceRoutes = require('./routes/finvoices');
 const { startClockTicker } = require('./clock-push');
 const webpush = require('./webpush');
 const { startScheduler } = require('./notifications');
@@ -116,7 +117,9 @@ app.use('/api/admin', platformHostOnly, adminRoutes);
 app.get('/api/me', requireTenantAuth, async (req, res) => {
   const u = req.user;
   const lv = await logoVersion(req.tpool).catch(() => null);
+  const [[person]] = await req.tpool.execute('SELECT id, type FROM people WHERE user_id = ?', [u.id]).catch(() => [[null]]);
   res.json({
+    personType: person ? person.type : null,
     logo: lv ? `/api/brand/logo?v=${lv}` : null,
     id: u.id, username: u.username, fullName: u.full_name, email: u.email,
     role: { code: u.role_code, name: u.role_name, level: u.role_level },
@@ -148,6 +151,7 @@ app.use('/api', teamRoutes);
 app.use('/api', moneyRoutes);
 app.use('/api', kmRoutes);
 app.use('/api', pushRoutes);
+app.use('/api', finvoiceRoutes);
 app.use('/api', eventRoutes);
 app.use('/api', dataRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));

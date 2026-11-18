@@ -91,7 +91,30 @@ window.AV = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     return { ok: true };
   }
+  // Descarregar um ficheiro de forma fiável também no telemóvel:
+  // telemóvel → menu de partilha do sistema (Guardar em Ficheiros, WhatsApp, email…); computador → download normal
+  async function saveFile(url, name) {
+    try {
+      const r = await fetch(url, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error(`Erro ${r.status}`);
+      const blob = await r.blob();
+      const touch = window.matchMedia('(pointer: coarse)').matches;
+      if (touch && navigator.canShare && typeof File === 'function') {
+        const file = new File([blob], name || 'documento', { type: blob.type || 'application/octet-stream' });
+        if (navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: name }); return true; } catch (e) { if (e && e.name === 'AbortError') return true; }
+        }
+      }
+      const a = el('a', { href: URL.createObjectURL(blob), download: name || 'documento' });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      return true;
+    } catch {
+      window.location.href = url + (url.includes('?') ? '&' : '?') + 'download=1';
+      return false;
+    }
+  }
   const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-  return { api, showMsg, el, logout, apiBase, isAdminArea, upload, download, fmtSize };
+  return { api, showMsg, el, logout, apiBase, isAdminArea, upload, download, saveFile, fmtSize };
 })();

@@ -275,6 +275,7 @@ window.AV_EXT.push((ctx) => {
     // ----- Custos (Moderação e Admin) -----
     if (window.AV_MONEY) view.append(window.AV_MONEY.eventMoneyCard(id));
     if (window.AV_MONEY && ctx.state.me.role.level >= 60) view.append(window.AV_MONEY.costsCard(id));
+    if (window.AV_FIN && ctx.state.me.role.level >= 60) view.append(window.AV_FIN.eventCard(id));
 
     // ----- Documentos -----
     const dSection = el('div', { class: 'card' });
@@ -327,7 +328,9 @@ window.AV_EXT.push((ctx) => {
             el('a', { href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener' }, el('strong', {}, f.title || f.original_name)),
             el('div', { class: 'muted' }, [f.title ? f.original_name : '', AV.fmtSize(f.size), f.department ? `🔒 ${f.department}` : 'toda a equipa',
               f.visibility === 'responsaveis' ? 'só responsáveis' : '', f.uploaded_by].filter(Boolean).join(' · '))),
-          el('a', { class: 'ghost', href: `/api/files/${f.id}?download=1` }, '⬇'),
+          el('div', { class: 'doc-btns' },
+            el('a', { class: 'ghost sm', href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener' }, '👁 Ver'),
+            el('button', { class: 'ghost sm', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; b.textContent = '…'; await AV.saveFile(`/api/files/${f.id}?download=1`, f.original_name); b.disabled = false; b.textContent = '⬇ Descarregar'; } }, '⬇ Descarregar')),
           canEdit ? el('button', { class: 'icon-btn', title: 'Apagar', 'aria-label': 'Apagar', onclick: async () => {
             if (!window.confirm(`Apagar "${f.original_name}"?`)) return;
             const x = await api('DELETE', `/api/files/${f.id}`); toast(x.ok ? 'Documento apagado' : x.data.message); loadDocs();

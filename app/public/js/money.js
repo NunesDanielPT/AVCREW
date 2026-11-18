@@ -1063,7 +1063,7 @@ window.AV_EXT.push((ctx) => {
     return card;
   }
 
-  window.AV_MONEY = { timeForm, clockCard, costsCard, kmForm, hm, eventMoneyCard, expenseQuick, pushCard };
+  window.AV_MONEY = { timeForm, clockCard, costsCard, kmForm, hm, eventMoneyCard, expenseQuick, pushCard, shrinkImage };
   return [
     [/^hoje$/, todayView],
     [/^aprovar$/, approveView],
