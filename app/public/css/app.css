@@ -945,3 +945,4 @@ tr.clickable { cursor: pointer; }
 .demo-bar { background: var(--accent); color: #fff; font-size: 13px; padding: 7px 16px; text-align: center; }
 .demo-bar b { background: rgba(0,0,0,.25); border-radius: 6px; padding: 1px 7px; margin-right: 6px; letter-spacing: 1px; }
 .demo-bar a { color: #fff; font-weight: 700; margin-left: 6px; }
+body.is-demo .demo-hide { display: none !important; }

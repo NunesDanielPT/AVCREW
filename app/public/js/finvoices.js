@@ -112,7 +112,8 @@ window.AV_EXT.push((ctx) => {
     const box = el('div', { class: 'inline-form card form' });
     const paid = inp('date', i.paid_at || today(), { max: today() });
     const note = inp('text', '', { maxlength: '500', placeholder: status === 'recusada' ? 'Motivo (o freelancer vê)' : 'Nota (opcional)' });
-    const mail = el('input', { type: 'checkbox' }); mail.checked = status !== 'em_analise';
+    const demo = !!ctx.state.me.demo;
+    const mail = el('input', { type: 'checkbox' }); mail.checked = status !== 'em_analise' && !demo;
     const msgI = el('textarea', { rows: '2', maxlength: '1500', placeholder: 'Mensagem extra no email (opcional)' });
     const err = el('div', { class: 'msg error', hidden: '' });
     const go = el('button', { class: 'btn' }, status === 'paga' ? '✔ Marcar como paga' : status === 'recusada' ? 'Recusar fatura' : 'Pôr em análise');
@@ -128,7 +129,7 @@ window.AV_EXT.push((ctx) => {
     });
     box.append(el('h3', {}, `${(ST[status] || [status])[0]} — fatura n.º ${i.number}`),
       el('div', { class: 'grid2' }, status === 'paga' ? field('Data do pagamento', paid) : '', field(status === 'recusada' ? 'Motivo' : 'Nota', note)),
-      el('label', { class: 'check' }, mail, ' ✉ Enviar email ao freelancer a avisar'), msgI, err,
+      demo ? '' : el('label', { class: 'check' }, mail, ' ✉ Enviar email ao freelancer a avisar'), demo ? '' : msgI, err,
       el('div', { class: 'form-actions' }, go, el('button', { class: 'ghost', onclick: () => box.remove() }, 'Cancelar')));
     return box;
   }
@@ -146,7 +147,7 @@ window.AV_EXT.push((ctx) => {
       acts.append(el('button', { class: 'link-btn', onclick: () => opts.edit(i) }, 'Editar'),
         el('button', { class: 'link-btn', onclick: async () => { if (!window.confirm('Apagar esta fatura?')) return; const r = await api('DELETE', `/api/finvoices/${i.id}`); toast(r.ok ? 'Apagada' : r.data.message); opts.reload(); } }, 'Apagar'));
     }
-    const mailBtn = opts.manage ? el('button', { class: 'ghost sm', onclick: async (ev) => {
+    const mailBtn = opts.manage && !ctx.state.me.demo ? el('button', { class: 'ghost sm', onclick: async (ev) => {
       const label = { paga: 'a confirmar que está paga', em_analise: 'a dizer que está em análise', recusada: 'a dizer que foi recusada' }[i.status];
       if (!window.confirm(`Enviar email ao freelancer ${label}?`)) return;
       const btn = ev.currentTarget; btn.disabled = true;
@@ -162,7 +163,7 @@ window.AV_EXT.push((ctx) => {
         i.paid_at ? el('div', { class: 'muted' }, `Paga em ${fmtD(i.paid_at)}${i.decided_by ? ' · ' + i.decided_by : ''}`) : '',
         i.status_note ? el('div', { class: 'muted' }, `“${i.status_note}”`) : '',
         i.notes ? el('div', { class: 'muted' }, i.notes) : '',
-        opts.manage && i.emailed_at ? el('div', { class: 'mailed' }, `✉ email enviado ${fmtDT(i.emailed_at)}`) : '',
+        opts.manage && i.emailed_at && !ctx.state.me.demo ? el('div', { class: 'mailed' }, `✉ email enviado ${fmtDT(i.emailed_at)}`) : '',
         el('div', { class: 'inv-actions' }, dlBtn(i), mailBtn),
         extra),
       acts);

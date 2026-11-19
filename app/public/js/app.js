@@ -76,8 +76,9 @@
   applyBrand(state.me.logo);
   $('user-name').textContent = state.me.fullName;
   $('user-role').textContent = state.me.role.name;
-  // Demo pública: aviso fixo (tudo é reposto ao sair)
+  // Demo pública: aviso fixo (tudo é reposto ao sair) e sem nada que envie emails
   if (state.me.demo) {
+    document.body.classList.add('is-demo');
     const bar = el('div', { class: 'demo-bar' }, el('b', {}, 'DEMO'), ' Está numa empresa de demonstração com dados inventados — mexa à vontade, tudo volta ao início quando sair. ',
       el('a', { href: '/#demo' }, 'Trocar de papel'));
     view.parentNode.insertBefore(bar, view.parentNode.firstChild);
@@ -1030,7 +1031,7 @@
       copy.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(accessText(u)); copy.textContent = '✔ Copiado'; } catch { window.prompt('Copie o texto:', accessText(u)); }
       });
-      const send = el('button', { class: 'ghost' }, `✉ Enviar por email${u.email ? ` para ${u.email}` : ''}`);
+      const send = el('button', { class: 'ghost demo-hide' }, `✉ Enviar por email${u.email ? ` para ${u.email}` : ''}`);
       if (!smtp) { send.disabled = true; send.title = 'O envio de email ainda não foi configurado na plataforma.'; }
       else if (!u.email) { send.disabled = true; send.title = 'Este utilizador não tem email.'; }
       send.addEventListener('click', async () => {
@@ -1065,6 +1066,7 @@
       const sendEmail = el('input', { type: 'checkbox', id: 'u-send' });
       sendEmail.checked = smtp;
       if (!smtp) sendEmail.disabled = true;
+    if (state.me.demo) sendEmail.checked = false;
       const roleHelp = el('small', { class: 'hint' });
       const HELP = {
         admin: 'Gere toda a empresa: utilizadores, definições, eventos e dados.',
@@ -1094,7 +1096,7 @@
           el('div', { class: 'field' }, el('label', { for: 'u-user' }, 'Utilizador *'), username),
           el('div', { class: 'field' }, el('label', { for: 'u-email' }, 'Email'), email),
           el('div', { class: 'field' }, el('label', { for: 'u-role' }, 'Perfil *'), role, roleHelp),
-          el('div', { class: 'field wide' }, el('label', { class: 'switch' }, sendEmail,
+          el('div', { class: 'field wide demo-hide' }, el('label', { class: 'switch' }, sendEmail,
             smtp ? 'Enviar os acessos por email (com o email de boas-vindas da empresa)' : 'Envio por email indisponível (SMTP não configurado) — poderá copiar a mensagem'))),
         msg,
         el('div', { class: 'form-actions' },
@@ -1145,7 +1147,7 @@
           const reset = el('button', { class: 'ghost' }, 'Nova password');
           reset.addEventListener('click', async () => {
             if (!window.confirm(`Gerar uma nova password temporária para ${u.full_name}? A actual deixa de funcionar.`)) return;
-            const viaEmail = smtp && u.email ? window.confirm(`Enviar também por email para ${u.email}?`) : false;
+            const viaEmail = smtp && u.email && !state.me.demo ? window.confirm(`Enviar também por email para ${u.email}?`) : false;
             const { ok: k, data: d } = await api('POST', `/api/users/${u.id}/reset-password`, { sendEmail: viaEmail });
             if (k) showSecret('Nova password gerada', { ...d, id: u.id }, d.emailResult); else toast(d.message || 'Erro');
           });
@@ -1221,7 +1223,7 @@
     const refresh = () => { frame.src = `/api/settings/welcome-email/preview?t=${Date.now()}`; };
     const msg = el('div', { class: 'msg', hidden: '' });
     const save = el('button', { type: 'submit', class: 'btn' }, 'Guardar e pré-visualizar');
-    const test = el('button', { type: 'button', class: 'ghost' }, `✉ Enviar teste para ${state.me.email || 'o meu email'}`);
+    const test = el('button', { type: 'button', class: 'ghost demo-hide' }, `✉ Enviar teste para ${state.me.email || 'o meu email'}`);
     if (!data.smtpEnabled || !state.me.email) test.disabled = true;
     const reset = el('button', { type: 'button', class: 'danger-btn' }, 'Repor texto original');
 
@@ -1389,8 +1391,8 @@
     }
     drawPush();
     view.append(el('div', { class: 'card' }, el('h2', {}, 'Notificações'),
-      el('label', { class: 'switch' }, cb, 'Receber também por email (pedidos de serviço, ausências, tarefas, validades)'),
-      el('p', { class: 'muted' }, state.me.email ? `Enviadas para ${state.me.email}.` : 'A sua conta não tem email — peça a um responsável para o acrescentar.'),
+      el('label', { class: 'switch demo-hide' }, cb, 'Receber também por email (pedidos de serviço, ausências, tarefas, validades)'),
+      el('p', { class: 'muted demo-hide' }, state.me.email ? `Enviadas para ${state.me.email}.` : 'A sua conta não tem email — peça a um responsável para o acrescentar.'),
       el('label', { class: 'switch' }, cbPush, 'Receber avisos no telemóvel (novos serviços, respostas, aprovações)'),
       pushBox));
 
@@ -1419,7 +1421,7 @@
       toast(r.ok ? 'Guardado — aplica-se já a esta sessão' : r.data.message);
     });
     view.append(el('div', { class: 'card' },
-      el('div', { class: 'section-head' }, el('h2', {}, 'Segurança'), el('a', { class: 'btn', href: '/alterar-password' }, 'Alterar password')),
+      el('div', { class: 'section-head' }, el('h2', {}, 'Segurança'), el('a', { class: 'btn demo-hide', href: '/alterar-password' }, 'Alterar password')),
       el('div', { class: 'field' }, el('label', {}, 'Terminar a sessão automaticamente'), keepSel,
         el('small', { class: 'hint' }, 'Em "nunca", a sessão fica aberta neste dispositivo enquanto o usar (pede o login de novo após 30 dias sem uso ou 90 dias no total). Use só no seu telemóvel/computador pessoal.')),
       el('p', { class: 'muted' }, 'Sessões abertas com a sua conta. Se não reconhecer alguma, termine-a e altere a password.'),
