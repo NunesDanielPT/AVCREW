@@ -85,7 +85,9 @@ function send(res, tenantId, f, download) {
   res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${f.original_name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encoded}`);
   res.set('X-Content-Type-Options', 'nosniff');
   // PDF: o visualizador do browser não funciona com 'sandbox'; os restantes ficam isolados
-  res.set('Content-Security-Policy', `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'${f.ext === 'pdf' ? '' : '; sandbox'}`);
+  // (o visualizador de PDF do Chrome abre o documento dentro de uma moldura: sem X-Frame-Options e com frame-ancestors 'self')
+  if (f.ext === 'pdf') res.removeHeader('X-Frame-Options');
+  res.set('Content-Security-Policy', `default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'${f.ext === 'pdf' ? "; object-src 'self'; frame-ancestors 'self'" : '; sandbox'}`);
   res.set('Cache-Control', 'private, max-age=300');
   fs.createReadStream(p).pipe(res);
 }

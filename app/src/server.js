@@ -2,6 +2,7 @@
 const path = require('path');
 const express = require('express');
 const session = require('express-session');
+const { SESSION_KEEP, KEEP_FOREVER, ABSOLUTE_FOREVER_MS } = require('./session-keep');
 const MySQLStore = require('express-mysql-session')(session);
 const helmet = require('helmet');
 
@@ -102,7 +103,11 @@ app.use(session({
 
 app.use((req, res, next) => {
   const s = req.session;
-  if (s && s.auth && s.createdAt && Date.now() - s.createdAt > cfg.sessionAbsoluteHours * 3600 * 1000) {
+  const keep = s && s.auth && SESSION_KEEP.includes(s.keepMin) ? s.keepMin : 0;
+  // Sessão longa escolhida pelo utilizador: limite absoluto maior (o idle já vem no cookie.maxAge)
+  const absMs = keep === KEEP_FOREVER ? ABSOLUTE_FOREVER_MS : Math.max(cfg.sessionAbsoluteHours * 3600 * 1000, keep * 60000);
+  if (keep && s.cookie) s.cookie.maxAge = keep * 60000;
+  if (s && s.auth && s.createdAt && Date.now() - s.createdAt > absMs) {
     return s.destroy(() => res.status(401).json({ error: 'SESSION_EXPIRED' }));
   }
   next();
@@ -120,6 +125,8 @@ app.get('/api/me', requireTenantAuth, async (req, res) => {
   const [[person]] = await req.tpool.execute('SELECT id, type FROM people WHERE user_id = ?', [u.id]).catch(() => [[null]]);
   res.json({
     personType: person ? person.type : null,
+    personId: person ? person.id : null,
+    finance: !!u.finance,
     logo: lv ? `/api/brand/logo?v=${lv}` : null,
     id: u.id, username: u.username, fullName: u.full_name, email: u.email,
     role: { code: u.role_code, name: u.role_name, level: u.role_level },

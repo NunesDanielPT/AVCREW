@@ -7,6 +7,8 @@ const { pool } = require('../db');
 const { tenantAudit } = require('../security');
 const { destroySessions } = require('../auth-core');
 const { requireTenantAuth } = require('../middleware');
+const cfg = require('../config');
+const { SESSION_KEEP } = require('../session-keep');
 
 const router = express.Router();
 router.use(requireTenantAuth);
@@ -98,6 +100,7 @@ const PREFS = {
   },
   notify_email: (v) => (v && typeof v.enabled === 'boolean' ? { enabled: v.enabled } : null),
   notify_push: (v) => (v && typeof v.enabled === 'boolean' ? { enabled: v.enabled } : null),
+  session_keep: (v) => (v && SESSION_KEEP.includes(Number(v.minutes)) ? { minutes: Number(v.minutes) } : null),
 };
 
 router.get('/me/prefs/:key', ah(async (req, res) => {
@@ -113,6 +116,7 @@ router.put('/me/prefs/:key', ah(async (req, res) => {
   if (!clean) return res.status(404).json({ error: 'NOT_FOUND' });
   if (req.body && req.body.value === null) {
     await req.tpool.execute('DELETE FROM user_prefs WHERE user_id = ? AND k = ?', [req.user.id, req.params.key]);
+    if (req.params.key === 'session_keep') { delete req.session.keepMin; req.session.cookie.maxAge = cfg.sessionIdleMinutes * 60000; }
     return res.json({ ok: true, value: null });
   }
   const value = clean(req.body && req.body.value);
@@ -120,6 +124,8 @@ router.put('/me/prefs/:key', ah(async (req, res) => {
   await req.tpool.execute(
     'INSERT INTO user_prefs (user_id, k, v) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)',
     [req.user.id, req.params.key, JSON.stringify(value)]);
+  // Aplica já à sessão actual
+  if (req.params.key === 'session_keep') { req.session.keepMin = value.minutes; req.session.cookie.maxAge = value.minutes * 60000; }
   res.json({ ok: true, value });
 }));
 

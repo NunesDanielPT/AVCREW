@@ -361,7 +361,7 @@ function publicMeta(r, level) {
   };
   return {
     label: r.label, singular: r.singular,
-    listExtras: (r.listExtras || []).map(({ name, label }) => ({ name, label })),
+    listExtras: (r.listExtras || []).map(({ name, label, hidden }) => ({ name, label, hidden: !!hidden })),
     skillFilter: !!r.skillFilter,
     fields: r.fields.filter((f) => allowed(f, level)).map(strip),
     children: (r.children || []).map((c) => ({ name: c.name, label: c.label, fields: c.fields.map(strip) })),

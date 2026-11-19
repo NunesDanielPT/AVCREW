@@ -76,7 +76,7 @@ window.AV_EXT.push((ctx) => {
 
     function draw() {
       if (tab === 'perm') { box.replaceChildren(matrixView(lvl)); return; }
-      const guides = H.GUIDES.filter((g) => g.minLevel <= lvl);
+      const guides = H.GUIDES.filter((g) => g.minLevel <= lvl || (g.fin && ctx.state.me.finance));
       const done = getDone();
       const search = el('input', { type: 'search', class: 'search', placeholder: 'Procurar no tutorial (ex.: férias, despesa, km)…' });
       const list = el('div');

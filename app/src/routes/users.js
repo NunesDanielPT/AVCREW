@@ -15,6 +15,8 @@ router.use((req, res, next) =>
 
 const ADMIN_LEVEL = 80;
 const canManageLevel = (me, level) => level < me.role_level || (me.role_level >= ADMIN_LEVEL && level === me.role_level);
+// O grupo Financeiro vê dados sensíveis (valores, faturas): só Moderação/Admin o atribuem ou gerem
+const canAssign = (me, role) => canManageLevel(me, role.level) && (role.code !== 'financeiro' || me.role_level >= 60);
 const USERNAME_RE = /^[a-z0-9._-]{3,64}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -31,7 +33,7 @@ router.get('/roles', async (req, res, next) => {
   try {
     const [roles] = await req.tpool.query('SELECT code, name, level FROM roles ORDER BY level DESC');
     res.json({
-      roles: roles.filter((r) => canManageLevel(req.user, r.level)),
+      roles: roles.filter((r) => canAssign(req.user, r)),
       smtpEnabled: await mailer.enabled(),
       access: { ...(await loginInfo(req)), empresa: req.tenant.name },
     });
@@ -43,12 +45,13 @@ router.get('/', async (req, res, next) => {
     const [rows] = await req.tpool.query(
       `SELECT u.id, u.username, u.full_name, u.email, u.is_active, u.must_change_password, u.last_login_at,
               u.locked_until, r.code AS role_code, r.name AS role_name, r.level AS role_level,
-              p.id AS person_id
+              p.id AS person_id, p.type AS person_type,
+              (SELECT UNIX_TIMESTAMP(ph.updated_at) FROM person_photos ph WHERE ph.person_id = p.id) AS photo_v
          FROM users u JOIN roles r ON r.id = u.role_id
          LEFT JOIN people p ON p.user_id = u.id
         ORDER BY r.level DESC, u.full_name`);
     res.json({
-      users: rows.map((u) => ({ ...u, canManage: u.id !== req.user.id && canManageLevel(req.user, u.role_level) })),
+      users: rows.map((u) => ({ ...u, canManage: u.id !== req.user.id && canAssign(req.user, { code: u.role_code, level: u.role_level }) })),
     });
   } catch (err) { next(err); }
 });
@@ -77,7 +80,7 @@ router.post('/', async (req, res, next) => {
     if (!USERNAME_RE.test(username)) errs.push('Utilizador: 3–64 caracteres (letras minúsculas, números, . _ -).');
     if (email && !EMAIL_RE.test(email)) errs.push('Email inválido.');
     if (!role) errs.push('Escolha um perfil.');
-    else if (!canManageLevel(req.user, role.level)) errs.push('Não pode atribuir esse perfil.');
+    else if (!canAssign(req.user, role)) errs.push('Não pode atribuir esse perfil.');
     if (personId !== null && (!Number.isInteger(personId) || personId <= 0)) errs.push('Pessoa inválida.');
     if (errs.length) return res.status(400).json({ error: 'VALIDATION', message: errs.join(' ') });
 
@@ -119,10 +122,10 @@ async function loadTarget(req, res) {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: 'BAD_ID' }); return null; }
   const [[u]] = await req.tpool.execute(
-    `SELECT u.id, u.username, u.full_name, u.email, u.password_hash, u.must_change_password, r.level AS role_level
+    `SELECT u.id, u.username, u.full_name, u.email, u.password_hash, u.must_change_password, r.level AS role_level, r.code AS role_code
        FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?`, [id]);
   if (!u) { res.status(404).json({ error: 'NOT_FOUND' }); return null; }
-  if (u.id === req.user.id || !canManageLevel(req.user, u.role_level)) {
+  if (u.id === req.user.id || !canAssign(req.user, { code: u.role_code, level: u.role_level })) {
     res.status(403).json({ error: 'FORBIDDEN', message: 'Não pode gerir esta conta.' }); return null;
   }
   return u;
@@ -135,7 +138,7 @@ router.put('/:id', async (req, res, next) => {
     const sets = []; const params = []; const details = { id: u.id };
     if (b.roleCode !== undefined) {
       const role = await getRole(req.tpool, String(b.roleCode));
-      if (!role || !canManageLevel(req.user, role.level)) return res.status(400).json({ error: 'VALIDATION', message: 'Perfil inválido.' });
+      if (!role || !canAssign(req.user, role)) return res.status(400).json({ error: 'VALIDATION', message: 'Perfil inválido.' });
       sets.push('role_id = ?'); params.push(role.id); details.role = role.code;
     }
     if (b.isActive !== undefined) {

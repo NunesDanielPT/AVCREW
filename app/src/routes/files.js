@@ -31,6 +31,7 @@ async function myEventDepartments(req, eventId) {
 // Pode esta pessoa ver este ficheiro?
 async function canSee(req, f) {
   if (req.user.role_level >= MANAGE) return true;
+  if (req.user.finance && (f.scope === 'expense' || f.scope === 'invoice')) return true;
   if (f.scope === 'instruction') return true;
   if (f.scope === 'event') {
     if (f.visibility !== 'equipa') return false;
@@ -72,7 +73,8 @@ router.post('/files', ah(async (req, res) => {
   // Recibos de despesas: qualquer utilizador; documentos de faturação: Moderação e Admin; resto: responsáveis
   let need = scope === 'expense' ? 0 : scope === 'invoice' ? 60 : MANAGE;
   // Faturas: também os próprios freelancers/prestadores (para enviarem as suas)
-  if (scope === 'invoice' && req.user.role_level < 60) {
+  if (scope === 'invoice' && req.user.finance) need = 0;
+  if (scope === 'invoice' && req.user.role_level < 60 && need) {
     const [[p]] = await req.tpool.execute("SELECT type FROM people WHERE user_id = ?", [req.user.id]);
     if (p && ['freelancer', 'prestador'].includes(p.type)) need = 0;
   }

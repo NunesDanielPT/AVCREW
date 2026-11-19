@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { verifyPassword, getDummyHash, issueCsrfToken, tenantAudit, validateNewPassword, hashPassword } = require('../security');
 const mailer = require('../mailer');
 const { renderNotification } = require('../email-templates');
+const { SESSION_KEEP } = require('../session-keep');
 const { attemptLogin, markLoginSuccess, startSession, changePassword, destroySessions } = require('../auth-core');
 const { getTenantBySlug, getTenantPool, normalizeSlug } = require('../tenants');
 const { requireTenantAuth } = require('../middleware');
@@ -59,9 +60,20 @@ router.post('/login', loginLimiter, async (req, res, next) => {
     await markLoginSuccess(tpool, 'users', r.user.id, req.ip);
     await audit('LOGIN_SUCCESS', { userId: r.user.id, username });
     const csrfToken = await startSession(req, { type: 'tenant', tenantId: tenant.id, userId: r.user.id });
+    // Duração da sessão escolhida pelo utilizador (Conta → Sessão)
+    const keep = await sessionKeepPref(tpool, r.user.id);
+    if (keep) { req.session.keepMin = keep; req.session.cookie.maxAge = keep * 60000; }
     res.json({ ok: true, mustChangePassword: !!r.user.must_change_password, csrfToken });
   } catch (err) { next(err); }
 });
+
+async function sessionKeepPref(db, userId) {
+  try {
+    const [[row]] = await db.execute("SELECT v FROM user_prefs WHERE user_id = ? AND k = 'session_keep'", [userId]);
+    const m = row && row.v ? Number(JSON.parse(row.v).minutes) : 0;
+    return SESSION_KEEP.includes(m) ? m : 0;
+  } catch { return 0; }
+}
 
 router.post('/logout', requireTenantAuth, async (req, res) => {
   await tenantAudit(req.tpool, req, 'LOGOUT', { userId: req.user.id, username: req.user.username });

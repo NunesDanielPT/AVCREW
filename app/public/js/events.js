@@ -114,7 +114,10 @@ window.AV_EXT.push((ctx) => {
       status: select(m.statuses, ev.status),
       event_type: input('text', ev.event_type, { maxlength: '60', list: 'dl-event-types', placeholder: 'ex.: Congresso, Concerto, Gala' }),
       client_id: select(clients.map((c) => [c.id, c.label]), ev.client_id, '—'),
-      location_id: select(locations.map((c) => [c.id, c.label]), ev.location_id, '—'),
+      location_id: select([...locations.map((c) => [c.id, c.label]), ['__outro', '✎ Outro local (escrever)']], ev.location_id || (ev.place_name || ev.place_address ? '__outro' : ''), '—'),
+      place_name: input('text', ev.place_name, { maxlength: '150', placeholder: 'Ex.: Quinta do Lago' }),
+      place_address: input('text', ev.place_address, { maxlength: '255', placeholder: 'Morada completa (rua, n.º, localidade)' }),
+      place_gps: input('text', ev.place_gps, { maxlength: '300', placeholder: 'Opcional: 38.7223, -9.1393 ou link do Google Maps' }),
       start_at: input('datetime-local', ev.start_at || `${today}T09:00`),
       end_at: input('datetime-local', ev.end_at || `${today}T23:00`),
       planner_id: select(m.managers.map((u) => [u.id, u.name]), ev.planner_id ?? (id ? null : ctx.state.me.id), '—'),
@@ -125,6 +128,12 @@ window.AV_EXT.push((ctx) => {
     if (!document.getElementById('dl-event-types')) document.body.append(el('datalist', { id: 'dl-event-types' }, ...m.eventTypes.map((v) => el('option', { value: v }))));
     f.start_at.addEventListener('change', () => { if (!f.end_at.value || f.end_at.value < f.start_at.value) f.end_at.value = f.start_at.value.slice(0, 11) + '23:00'; });
 
+    // Local manual: quando o local não está na lista da empresa
+    const placeBox = el('div', { class: 'grid2 place-manual' }, field('Nome do local', f.place_name), field('Morada', f.place_address), field('GPS (coordenadas ou link)', f.place_gps, true),
+      el('small', { class: 'hint wide' }, 'Dica: no Google Maps, carregue no sítio › Partilhar › Copiar link, e cole aqui. A equipa vê o botão "Obter direcções".'));
+    const syncPlace = () => { placeBox.hidden = f.location_id.value !== '__outro'; };
+    f.location_id.addEventListener('change', () => { syncPlace(); if (f.location_id.value === '__outro') f.place_name.focus(); });
+    syncPlace();
     const msg = el('div', { class: 'msg error', hidden: '' });
     const save = el('button', { type: 'submit', class: 'btn' }, id ? 'Guardar alterações' : 'Criar evento');
     const del = id && m.canDelete ? el('button', { type: 'button', class: 'danger-btn' }, 'Apagar evento') : '';
@@ -132,7 +141,8 @@ window.AV_EXT.push((ctx) => {
       el('fieldset', {}, el('legend', {}, 'Evento'), el('div', { class: 'grid2' },
         field('Nome do evento *', f.title, true), field('Estado', f.status), field('Tipo de evento', f.event_type))),
       el('fieldset', {}, el('legend', {}, 'Quando e onde'), el('div', { class: 'grid2' },
-        field('Início *', f.start_at), field('Fim *', f.end_at), field('Cliente', f.client_id), field('Local', f.location_id))),
+        field('Início *', f.start_at), field('Fim *', f.end_at), field('Cliente', f.client_id), field('Local', f.location_id)),
+        placeBox),
       el('fieldset', {}, el('legend', {}, 'Responsáveis'), el('div', { class: 'grid2' },
         field('Planeador', f.planner_id), field('Gestor de projeto', f.manager_id))),
       el('fieldset', {}, el('legend', {}, 'Notas'), el('div', { class: 'grid2' }, field('Notas internas', f.notes, true))),
@@ -144,6 +154,7 @@ window.AV_EXT.push((ctx) => {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const body = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value]));
+      if (body.location_id === '__outro') body.location_id = ''; else { body.place_name = ''; body.place_address = ''; body.place_gps = ''; }
       save.disabled = true; msg.hidden = true;
       const { ok, data } = id ? await api('PUT', `/api/events/${id}`, body) : await api('POST', '/api/events', body);
       save.disabled = false;
@@ -182,7 +193,10 @@ window.AV_EXT.push((ctx) => {
       el('div', { class: 'grid2 ev-info' },
         info('Datas', fmtRange(ev.start_at, ev.end_at)),
         info('Cliente', ev.client ? [ev.client, ev.client_phone, ev.client_email].filter(Boolean).join(' · ') : ''),
-        info('Local', ev.location ? [ev.location, ev.location_address, ev.location_city].filter(Boolean).join(', ') : ''),
+        info('Local', ev.location || ev.place_name || ev.place_address ? el('div', { class: 'place-line' },
+          el('span', {}, ev.location ? [ev.location, ev.location_address, ev.location_city].filter(Boolean).join(', ') : [ev.place_name, ev.place_address].filter(Boolean).join(', ')),
+          AV.directionsBtn(ev.location ? { name: ev.location, address: ev.location_address, postal: ev.location_postal, city: ev.location_city, gps: ev.location_gps }
+            : { name: ev.place_name, address: ev.place_address, gps: ev.place_gps })) : ''),
         info('Contacto no local', ev.location_contact ? `${ev.location_contact}${ev.location_phone ? ' · ' + ev.location_phone : ''}` : ''),
         info('Planeador', ev.planner), info('Gestor de projeto', ev.manager)),
       ev.access_info ? el('div', { class: 'note-box' }, el('strong', {}, 'Acessos, cargas e descargas: '), ev.access_info) : '',
@@ -228,9 +242,9 @@ window.AV_EXT.push((ctx) => {
       const people = el('div', { class: 'people' });
       for (const a of list) {
         const mineRow = data.myPersonId && a.person_id === data.myPersonId;
-        const row = el('div', { class: 'person-row' + (mineRow ? ' mine' : '') },
-          el('span', { class: 'avatar sm' }, ctx.initials(a.name)),
-          el('div', { class: 'grow' }, el('strong', {}, a.name), el('div', { class: 'muted' },
+        const row = el('div', { class: 'person-row' + (mineRow ? ' mine' : '') + (['freelancer', 'prestador'].includes(a.person_type) ? ' fl' : '') },
+          AV.avatar(a.person_id, a.name, a.photo_v, 'sm'),
+          el('div', { class: 'grow' }, el('strong', {}, a.name), ' ', AV.typeTag(a.person_type), el('div', { class: 'muted' },
             [a.role, a.phone, a.response_note ? `“${a.response_note}”` : ''].filter(Boolean).join(' · '))));
         if (canEdit) {
           const st = select(m.assignmentStatuses, a.status);
@@ -325,11 +339,11 @@ window.AV_EXT.push((ctx) => {
         ...list.map((f) => el('div', { class: 'doc-row' },
           el('span', { class: 'doc-ext' }, f.ext.toUpperCase()),
           el('div', { class: 'grow' },
-            el('a', { href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener' }, el('strong', {}, f.title || f.original_name)),
+            el('a', { href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener', onclick: (ev) => { ev.preventDefault(); AV.viewFile(`/api/files/${f.id}`, f.original_name); } }, el('strong', {}, f.title || f.original_name)),
             el('div', { class: 'muted' }, [f.title ? f.original_name : '', AV.fmtSize(f.size), f.department ? `🔒 ${f.department}` : 'toda a equipa',
               f.visibility === 'responsaveis' ? 'só responsáveis' : '', f.uploaded_by].filter(Boolean).join(' · '))),
           el('div', { class: 'doc-btns' },
-            el('a', { class: 'ghost sm', href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener' }, '👁 Ver'),
+            el('a', { class: 'ghost sm', href: `/api/files/${f.id}`, target: '_blank', rel: 'noopener', onclick: (ev) => { ev.preventDefault(); AV.viewFile(`/api/files/${f.id}`, f.original_name); } }, '👁 Ver'),
             el('button', { class: 'ghost sm', onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; b.textContent = '…'; await AV.saveFile(`/api/files/${f.id}?download=1`, f.original_name); b.disabled = false; b.textContent = '⬇ Descarregar'; } }, '⬇ Descarregar')),
           canEdit ? el('button', { class: 'icon-btn', title: 'Apagar', 'aria-label': 'Apagar', onclick: async () => {
             if (!window.confirm(`Apagar "${f.original_name}"?`)) return;
@@ -435,6 +449,7 @@ window.AV_EXT.push((ctx) => {
         msg.textContent = `As datas têm de estar entre ${fmtRange(ev.start_at, ev.end_at)}.`; msg.hidden = false; return;
       }
       const body = Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value]));
+      if (body.location_id === '__outro') body.location_id = ''; else { body.place_name = ''; body.place_address = ''; body.place_gps = ''; }
       const r = editing ? await api('PUT', `/api/services/${s.id}`, body) : await api('POST', `/api/events/${ev.id}/services`, body);
       if (!r.ok) { msg.textContent = r.data.message; msg.hidden = false; return; }
       toast(editing ? 'Serviço guardado' : 'Serviço criado'); done();
@@ -481,9 +496,10 @@ window.AV_EXT.push((ctx) => {
         cb.addEventListener('change', () => { if (cb.checked) chosen.add(p.id); else chosen.delete(p.id); upd(); });
         return el('label', { class: 'pick' + (p.conflicts || p.absent ? ' busy' : '') + (already ? ' done' : '') + (blocked ? ' blocked' : ''), title: blocked ? 'Ausente nestas datas — não pode ser escalado' : '' },
           cb,
+          AV.avatar(p.id, p.name, p.photo_v, 'sm'),
           el('div', { class: 'grow' },
             el('strong', {}, p.name), ' ',
-            el('span', { class: 'pill' }, { funcionario: 'Funcionário', freelancer: 'Freelancer', prestador: 'Prestador' }[p.type] || p.type),
+            p.type === 'funcionario' ? el('span', { class: 'pill' }, 'Funcionário') : AV.typeTag(p.type),
             p.in_dept ? el('span', { class: 'pill on' }, 'do departamento') : '',
             already ? el('span', { class: 'pill accent' }, `já ${p.current_status}`) : '',
             blocked ? el('span', { class: 'pill off' }, '⛔ Ausente') : '',
@@ -568,6 +584,7 @@ window.AV_EXT.push((ctx) => {
           el('a', { href: `#/eventos/${i.event_id}` }, el('strong', {}, i.event_title)), ' ', el('span', { class: 'muted' }, i.code),
           el('div', {}, `${lbl(m.kinds, i.kind)}${i.service_title ? ' — ' + i.service_title : ''}${i.department ? ' · ' + i.department : ''}${i.role ? ' · ' + i.role : ''}`),
           el('div', { class: 'muted' }, `${fmtRange(i.start_at, i.end_at)}${i.location ? ' · ' + [i.location, i.city].filter(Boolean).join(', ') : ''}`),
+          AV.directionsBtn({ name: i.location, address: i.address, city: i.city, gps: i.gps }, 'ghost sm dir-btn'),
           i.event_status === 'cancelado' ? el('span', { class: 'pill off' }, 'Evento cancelado') : '', hoursLine(i)),
         withActions && scope === 'upcoming'
           ? el('div', { class: 'my-actions' },

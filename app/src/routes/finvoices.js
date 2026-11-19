@@ -4,7 +4,8 @@
 const express = require('express');
 const { tenantAudit } = require('../security');
 const { requireTenantAuth } = require('../middleware');
-const { notifyUsers, usersWithLevel } = require('../notify');
+const { notifyUsers, usersFinance, sendDirectEmail } = require('../notify');
+const { decrypt } = require('../crypto');
 const { todayLocal } = require('../localtime');
 const { sendXlsx } = require('../xlsx');
 
@@ -12,7 +13,7 @@ const router = express.Router();
 router.use(requireTenantAuth);
 const ah = (fn) => (req, res, next) => fn(req, res).catch(next);
 const FIN = 60;
-const isFin = (req) => req.user.role_level >= FIN;
+const isFin = (req) => req.user.role_level >= FIN || !!req.user.finance;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (s) => DATE_RE.test(s || '') && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -37,7 +38,8 @@ async function listInvoices(db, where, params) {
   const [rows] = await db.execute(
     `SELECT fi.id, fi.person_id, CONCAT_WS(' ', p.first_name, p.last_name) AS person, p.type, p.company_name, fi.number, ${DF('fi.issue_date')} AS issue_date,
             fi.amount, fi.notes, fi.file_id, f.original_name AS file_name, f.mime AS file_mime, fi.status, fi.status_note, ${DF('fi.paid_at')} AS paid_at,
-            u.full_name AS decided_by, fi.created_at
+            u.full_name AS decided_by, fi.created_at, fi.emailed_at,
+            (SELECT UNIX_TIMESTAMP(ph.updated_at) FROM person_photos ph WHERE ph.person_id = fi.person_id) AS photo_v
        FROM freelancer_invoices fi JOIN people p ON p.id = fi.person_id LEFT JOIN files f ON f.id = fi.file_id LEFT JOIN users u ON u.id = fi.decided_by
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY fi.issue_date DESC, fi.id DESC LIMIT 1000`, params);
   if (!rows.length) return [];
@@ -119,7 +121,7 @@ router.post('/finvoices', ah(async (req, res) => {
     await conn.commit();
   } catch (e) { await conn.rollback().catch(() => {}); throw e; } finally { conn.release(); }
   await audit(req, 'FREELANCER_INVOICE_SUBMITTED', { id, amount: v.amount, events: v.event_ids.length });
-  await notifyUsers(req, await usersWithLevel(req.tpool, FIN), {
+  await notifyUsers(req, await usersFinance(req.tpool), {
     kind: 'finvoice_new', key: `finvoice:${id}:new`, title: `Nova fatura de ${p.name}: ${eur(v.amount)}`,
     body: `N.º ${v.number} · ${v.event_ids.length} evento(s)`, link: '#/freelancers',
   }, req.user.id);
@@ -173,13 +175,143 @@ router.post('/finvoices/:id/status', ah(async (req, res) => {
   await req.tpool.execute('UPDATE freelancer_invoices SET status = ?, status_note = ?, paid_at = ?, decided_by = ?, decided_at = UTC_TIMESTAMP() WHERE id = ?',
     [b.status, note, paidAt, req.user.id, id]);
   await audit(req, 'FREELANCER_INVOICE_STATUS', { id, status: b.status });
+  let emailed = null;
+  if (b.email === true) emailed = await emailInvoice(req, id, str(b.message, 1500));
   if (b.status !== fi.status) {
     await notifyUsers(req, [fi.user_id], {
+      email: !emailed || !emailed.ok,
       kind: `finvoice_${b.status}`, key: `finvoice:${id}:${b.status}`,
       title: b.status === 'paga' ? `Fatura paga ✔ ${eur(fi.amount)}` : b.status === 'recusada' ? `Fatura recusada: n.º ${fi.number}` : `Fatura em análise: n.º ${fi.number}`,
       body: note || `N.º ${fi.number}`, link: '#/faturas',
     }, req.user.id);
   }
+  res.json({ ok: true, emailed });
+}));
+
+// ---------- Email ao freelancer com o estado da fatura (paga / em análise / recusada) ----------
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+async function emailInvoice(req, id, message) {
+  const [[fi]] = await req.tpool.execute(
+    `SELECT fi.id, fi.number, fi.amount, fi.status, fi.status_note, ${DF('fi.paid_at')} AS paid_at, ${DF('fi.issue_date')} AS issue_date,
+            p.first_name, COALESCE(NULLIF(p.email, ''), u.email) AS email
+       FROM freelancer_invoices fi JOIN people p ON p.id = fi.person_id LEFT JOIN users u ON u.id = p.user_id WHERE fi.id = ?`, [id]);
+  if (!fi) return { ok: false, message: 'Fatura não encontrada.' };
+  if (!fi.email || !EMAIL_RE.test(fi.email)) return { ok: false, message: 'Esta pessoa não tem email registado.' };
+  const d = (x) => (x ? `${x.slice(8, 10)}/${x.slice(5, 7)}/${x.slice(0, 4)}` : '');
+  const T = {
+    paga: { title: `Fatura n.º ${fi.number} paga`, body: `Olá ${fi.first_name},\n\nInformamos que a sua fatura n.º ${fi.number} de ${d(fi.issue_date)}, no valor de ${eur(fi.amount)}, foi paga${fi.paid_at ? ` em ${d(fi.paid_at)}` : ''}.` },
+    em_analise: { title: `Fatura n.º ${fi.number} em análise`, body: `Olá ${fi.first_name},\n\nRecebemos a sua fatura n.º ${fi.number} de ${d(fi.issue_date)}, no valor de ${eur(fi.amount)}. Está em análise.` },
+    recusada: { title: `Fatura n.º ${fi.number} recusada`, body: `Olá ${fi.first_name},\n\nA sua fatura n.º ${fi.number} de ${d(fi.issue_date)}, no valor de ${eur(fi.amount)}, não foi aceite.${fi.status_note ? `\nMotivo: ${fi.status_note}` : ''}\n\nPode corrigir e enviar de novo na plataforma.` },
+  }[fi.status];
+  const body = `${T.body}${message ? `\n\n${message}` : ''}\n\nObrigado,\n${req.tenant.name}`;
+  try {
+    await sendDirectEmail(req, fi.email, { title: T.title, body, link: '#/faturas', linkLabel: 'Ver as minhas faturas', replyTo: req.user.email || undefined });
+  } catch (err) {
+    return { ok: false, message: err.code === 'SMTP_DISABLED' ? 'O envio de email não está configurado (Definições → Email).' : 'Não foi possível enviar o email. Tente mais tarde.' };
+  }
+  await req.tpool.execute('UPDATE freelancer_invoices SET emailed_at = UTC_TIMESTAMP() WHERE id = ?', [id]);
+  await audit(req, 'FREELANCER_INVOICE_EMAILED', { id, status: fi.status });
+  return { ok: true, to: fi.email.replace(/^(.).*?(@.*)$/, '$1•••$2') };
+}
+
+router.post('/finvoices/:id/email', ah(async (req, res) => {
+  if (!isFin(req)) return forbid(res);
+  const id = pid(req.params.id);
+  if (!id) return res.status(404).json({ error: 'NOT_FOUND' });
+  const r = await emailInvoice(req, id, str((req.body || {}).message, 1500));
+  if (!r.ok) return bad(res, r.message);
+  res.json(r);
+}));
+
+// ---------- Freelancers/prestadores: lista e ficha financeira ----------
+const COND_COLS = 'p.rate_type, p.hourly_rate, p.daily_rate, p.overtime_rate, p.day_hours, p.km_rate, p.weekly_hours, p.work_schedule, p.conditions_note';
+const nn = (v) => (v === null || v === undefined ? null : num(v));
+const condOut = (p) => ({
+  rate_type: p.rate_type, hourly_rate: nn(p.hourly_rate), daily_rate: nn(p.daily_rate),
+  overtime_rate: nn(p.overtime_rate), day_hours: nn(p.day_hours),
+  km_rate: nn(p.km_rate), weekly_hours: nn(p.weekly_hours),
+  work_schedule: p.work_schedule || '', conditions_note: p.conditions_note || '',
+});
+const PHOTO_V = '(SELECT UNIX_TIMESTAMP(ph.updated_at) FROM person_photos ph WHERE ph.person_id = p.id) AS photo_v';
+
+router.get('/finvoices/people', ah(async (req, res) => {
+  if (!isFin(req)) return forbid(res);
+  const [rows] = await req.tpool.execute(
+    `SELECT p.id, CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.type, p.company_name, p.is_active, ${PHOTO_V},
+            (SELECT COUNT(*) FROM freelancer_invoices fi WHERE fi.person_id = p.id) AS n_invoices,
+            (SELECT COALESCE(SUM(fi.amount), 0) FROM freelancer_invoices fi WHERE fi.person_id = p.id AND fi.status = 'em_analise') AS em_analise,
+            (SELECT COALESCE(SUM(fi.amount), 0) FROM freelancer_invoices fi WHERE fi.person_id = p.id AND fi.status = 'paga') AS paga,
+            (SELECT ${DF('MAX(fi.issue_date)')} FROM freelancer_invoices fi WHERE fi.person_id = p.id) AS last_invoice
+       FROM people p WHERE p.type IN ('freelancer','prestador') ORDER BY p.is_active DESC, p.first_name, p.last_name`);
+  res.json({ people: rows.map((r) => ({ ...r, n_invoices: num(r.n_invoices), em_analise: num(r.em_analise), paga: num(r.paga) })) });
+}));
+
+router.get('/finvoices/person/:id', ah(async (req, res) => {
+  if (!isFin(req)) return forbid(res);
+  const id = pid(req.params.id);
+  const [[p]] = id ? await req.tpool.execute(
+    `SELECT p.id, CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.type, p.company_name, p.email, p.phone, p.nif_enc, p.iban_enc, p.is_active, ${PHOTO_V}, ${COND_COLS}
+       FROM people p WHERE p.id = ?`, [id]) : [[]];
+  if (!p) return res.status(404).json({ error: 'NOT_FOUND', message: 'Pessoa não encontrada.' });
+  const invoices = await listInvoices(req.tpool, ['fi.person_id = ?'], [id]);
+  // Eventos dos últimos 12 meses em que trabalhou e que ainda não estão em nenhuma fatura (aceite ou em análise)
+  const [pending] = await req.tpool.execute(
+    `SELECT e.id, e.code, e.title, ${DF('MIN(s.start_at)')} AS start_d, ${DF('MAX(s.end_at)')} AS end_d
+       FROM assignments a JOIN services s ON s.id = a.service_id JOIN events e ON e.id = s.event_id
+      WHERE a.person_id = ? AND a.status = 'marcado' AND e.status <> 'cancelado' AND s.start_at >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH) AND s.start_at < CURDATE()
+        AND NOT EXISTS (SELECT 1 FROM freelancer_invoice_events fie JOIN freelancer_invoices fi ON fi.id = fie.invoice_id
+                         WHERE fie.event_id = e.id AND fi.person_id = ? AND fi.status <> 'recusada')
+      GROUP BY e.id, e.code, e.title ORDER BY MIN(s.start_at) DESC LIMIT 100`, [id, id]);
+  const sum = (st) => invoices.filter((i) => i.status === st).reduce((s, i) => s + i.amount, 0);
+  const dec = (v) => { try { return v ? decrypt(v) : null; } catch { return null; } };
+  const { nif_enc, iban_enc, ...rest } = p;
+  await audit(req, 'FINANCE_PERSON_VIEWED', { person: id });
+  res.json({
+    person: { ...rest, ...condOut(p), nif: dec(nif_enc), iban: dec(iban_enc) },
+    invoices, pendingEvents: pending,
+    totals: { em_analise: sum('em_analise'), paga: sum('paga'), recusada: sum('recusada'), count: invoices.length },
+  });
+}));
+
+// ---------- Pessoas & condições acordadas (Moderação, Admin e Financeiro) ----------
+router.get('/finance/people', ah(async (req, res) => {
+  if (!isFin(req)) return forbid(res);
+  const [rows] = await req.tpool.execute(
+    `SELECT p.id, CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.type, p.company_name, p.is_active, ${PHOTO_V}, ${COND_COLS},
+            (SELECT GROUP_CONCAT(d.name ORDER BY d.name SEPARATOR ', ') FROM person_departments pd JOIN departments d ON d.id = pd.department_id WHERE pd.person_id = p.id) AS departments
+       FROM people p ORDER BY p.is_active DESC, p.first_name, p.last_name`);
+  res.json({ people: rows.map((p) => ({ id: p.id, name: p.name, type: p.type, company_name: p.company_name, is_active: !!p.is_active, photo_v: p.photo_v, departments: p.departments, ...condOut(p) })) });
+}));
+
+const decOrNull = (v, max) => {
+  if (v === null || v === undefined || v === '') return { v: null };
+  const n = Number(String(v).replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 && n <= max ? { v: Math.round(n * 1000) / 1000 } : { err: true };
+};
+router.put('/finance/people/:id/conditions', ah(async (req, res) => {
+  if (!isFin(req)) return forbid(res);
+  const id = pid(req.params.id);
+  const [[p]] = id ? await req.tpool.execute('SELECT id, user_id FROM people WHERE id = ?', [id]) : [[]];
+  if (!p) return res.status(404).json({ error: 'NOT_FOUND' });
+  // Ninguém altera as próprias condições (excepto o Admin)
+  if (p.user_id === req.user.id && req.user.role_level < 80) return bad(res, 'Não pode alterar as suas próprias condições.');
+  const b = req.body || {};
+  const rateType = ['hora', 'dia'].includes(b.rate_type) ? b.rate_type : null;
+  if (!rateType) return bad(res, 'Forma de pagamento inválida.');
+  const LBL = { hourly_rate: 'Valor por hora', daily_rate: 'Valor por dia', overtime_rate: 'Valor da hora extra', day_hours: 'Horas incluídas no dia', km_rate: 'Valor por km', weekly_hours: 'Horas semanais' };
+  const lim = { hourly_rate: 9999, daily_rate: 99999, overtime_rate: 9999, day_hours: 24, km_rate: 99, weekly_hours: 80 };
+  const vals = {};
+  for (const [k, max] of Object.entries(lim)) {
+    const r = decOrNull(b[k], max);
+    if (r.err) return bad(res, `${LBL[k]}: valor inválido.`);
+    vals[k] = r.v;
+  }
+  await req.tpool.execute(
+    `UPDATE people SET rate_type = ?, hourly_rate = ?, daily_rate = ?, overtime_rate = ?, day_hours = ?, km_rate = ?, weekly_hours = ?,
+            work_schedule = ?, conditions_note = ? WHERE id = ?`,
+    [rateType, vals.hourly_rate, vals.daily_rate, vals.overtime_rate, vals.day_hours, vals.km_rate, vals.weekly_hours,
+      str(b.work_schedule, 150) || null, str(b.conditions_note, 1000) || null, id]);
+  await audit(req, 'PERSON_CONDITIONS_UPDATED', { person: id });
   res.json({ ok: true });
 }));
 
@@ -190,7 +322,8 @@ router.get('/finvoices/by-event', ah(async (req, res) => {
   const from = validDate(req.query.from) ? req.query.from : addMonths(to, -3);
   const [rows] = await req.tpool.execute(
     `SELECT e.id AS event_id, e.code, e.title, ${DF('e.start_at')} AS start_d, ${DF('e.end_at')} AS end_d, c.name AS client,
-            p.id AS person_id, CONCAT_WS(' ', p.first_name, p.last_name) AS person, p.type
+            p.id AS person_id, CONCAT_WS(' ', p.first_name, p.last_name) AS person, p.type,
+            (SELECT UNIX_TIMESTAMP(ph.updated_at) FROM person_photos ph WHERE ph.person_id = p.id) AS photo_v
        FROM assignments a JOIN services s ON s.id = a.service_id JOIN events e ON e.id = s.event_id JOIN people p ON p.id = a.person_id
        LEFT JOIN clients c ON c.id = e.client_id
       WHERE a.status = 'marcado' AND p.type IN ('freelancer','prestador') AND e.status <> 'cancelado'
@@ -212,7 +345,7 @@ router.get('/finvoices/by-event', ah(async (req, res) => {
     const inv = links.filter((l) => l.event_id === r.event_id && l.person_id === r.person_id && l.status !== 'recusada')
       .map((l) => ({ id: l.id, number: l.number, amount: num(l.amount), status: l.status, paid_at: l.paid_at, shared: num(l.n_events) > 1 }));
     const state = !inv.length ? 'sem_fatura' : inv.every((i) => i.status === 'paga') ? 'paga' : 'em_analise';
-    ev.people.push({ id: r.person_id, name: r.person, type: r.type, invoices: inv, state });
+    ev.people.push({ id: r.person_id, name: r.person, type: r.type, photo_v: r.photo_v, invoices: inv, state });
   }
   res.json({ from, to, events });
 }));

@@ -88,7 +88,7 @@ function renderWelcome(tplIn, vars, opts = {}) {
 }
 
 // Email de notificação (pedido de serviço, ausência aprovada, validade a terminar…)
-function renderNotification({ empresa, title, body, link, accent, logoSrc }) {
+function renderNotification({ empresa, title, body, link, accent, logoSrc, footerNote, linkLabel }) {
   const a = /^#[0-9a-fA-F]{6}$/.test(accent || '') ? accent : DEFAULT_WELCOME.accent;
   const html = `<!DOCTYPE html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title></head>
 <body style="margin:0;padding:0;background:#f3f4f6;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
@@ -102,12 +102,12 @@ function renderNotification({ empresa, title, body, link, accent, logoSrc }) {
     <h1 style="margin:0 0 10px;font-size:19px">${esc(title)}</h1>
     <p style="margin:0">${para(body || '')}</p>
   </td></tr>
-  ${link ? `<tr><td style="padding:16px 32px 26px"><a href="${esc(link)}" style="display:inline-block;background:${a};color:#ffffff;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:9px;font-size:14px">Abrir na plataforma</a></td></tr>` : '<tr><td style="padding:10px"></td></tr>'}
+  ${link ? `<tr><td style="padding:16px 32px 26px"><a href="${esc(link)}" style="display:inline-block;background:${a};color:#ffffff;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:9px;font-size:14px">${esc(linkLabel || 'Abrir na plataforma')}</a></td></tr>` : '<tr><td style="padding:10px"></td></tr>'}
   <tr><td style="background:#111418;padding:16px 32px">
     <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#ff4d2e;vertical-align:middle"></span>
     <span style="color:#ffffff;font-size:14px;font-weight:800;letter-spacing:1.5px;vertical-align:middle;margin-left:6px">AV<span style="color:#ff4d2e">CREW</span></span>
     <span style="color:#9ca3af;font-size:12px;margin-left:8px;vertical-align:middle">Gestão de equipas e eventos audiovisuais</span>
-    <div style="color:#6b7280;font-size:11px;margin-top:6px">Recebe este email porque tem as notificações por email activas. Pode desligá-las em “A minha conta”.</div>
+    <div style="color:#6b7280;font-size:11px;margin-top:6px">${esc(footerNote || 'Recebe este email porque tem as notificações por email activas. Pode desligá-las em “A minha conta”.')}</div>
   </td></tr>
 </table></td></tr></table></body></html>`;
   const text = `${title}\n\n${body || ''}${link ? `\n\nAbrir: ${link}` : ''}\n\n—\nEnviado através da AVCREW · Gestão de equipas e eventos audiovisuais`;

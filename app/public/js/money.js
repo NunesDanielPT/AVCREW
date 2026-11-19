@@ -4,7 +4,7 @@ window.AV_EXT = window.AV_EXT || [];
 window.AV_EXT.push((ctx) => {
   const { el, api, view, setTitle, toast, errorBox } = ctx;
   const lvl = () => ctx.state.me.role.level;
-  const isMgr = () => lvl() >= 50; const isFin = () => lvl() >= 60;
+  const isMgr = () => lvl() >= 50 || !!ctx.state.me.finance; const isFin = () => lvl() >= 60 || !!ctx.state.me.finance;
   const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const addDays = (iso, n) => new Date(new Date(iso + 'T12:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10);
   const fmtD = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '');
@@ -339,6 +339,7 @@ window.AV_EXT.push((ctx) => {
           next.length ? el('div', {}, ...next.map((i) => el('div', { class: 'today-svc' },
             el('a', { href: `#/eventos/${i.event_id}`, class: 'grow' }, el('strong', {}, `${fmtD(i.start_at).slice(0, 5)} ${fmtT(i.start_at)}`), ` ${i.event_title}`,
               el('small', { class: 'muted' }, `${i.service_title || i.kind}${i.location ? ' · ' + i.location : ''}`)),
+            AV.directionsBtn({ name: i.location, address: i.address, city: i.city, gps: i.gps }, 'ghost sm'),
             el('button', { class: 'ghost sm', onclick: () => expenseQuick(expBox, i.event_id) }, '+ Despesa'))))
             : el('p', { class: 'muted' }, 'Sem serviços marcados.')));
     }
@@ -349,7 +350,7 @@ window.AV_EXT.push((ctx) => {
   async function hoursView() {
     const addBtn = el('button', { class: 'btn' }, '+ Registar horas');
     setTitle('Livro de ponto & horas', [addBtn]);
-    let tab = 'mine';
+    let tab = isMgr() && ctx.state.query.get('scope') === 'team' ? 'team' : 'mine';
     let from = `${today().slice(0, 7)}-01`; let to = today();
     const formBox = el('div'); const box = el('div');
     const clock = await clockCard(() => load());
@@ -597,7 +598,7 @@ window.AV_EXT.push((ctx) => {
   async function expensesView() {
     const addBtn = el('button', { class: 'btn' }, '+ Nova despesa');
     setTitle('Despesas', [addBtn]);
-    let tab = 'mine'; let from = addDays(today(), -90); let to = today();
+    let tab = isMgr() && ctx.state.query.get('scope') === 'team' ? 'team' : 'mine'; let from = addDays(today(), -90); let to = today();
     const formBox = el('div'); const box = el('div');
     const items = [['mine', 'As minhas']];
     if (isMgr()) items.push(['pending', 'Por aprovar'], ['team', 'Equipa']);
@@ -651,7 +652,7 @@ window.AV_EXT.push((ctx) => {
           el('td', {}, el('strong', {}, p.name), p.company_name ? el('div', { class: 'muted' }, p.company_name) : ''),
           el('td', {}, p.rate_type === 'dia' ? `${num(p.days)} dia(s) × ${eur(p.daily_rate)}` : `${num(p.hours, 2)} h × ${eur(p.hourly_rate)}`,
             p.missingRate ? el('div', {}, el('span', { class: 'pill off' }, 'Sem valor definido na ficha')) : ''),
-          el('td', {}, eur(p.amount_work)), el('td', {}, eur(p.amount_expenses)), el('td', {}, el('strong', {}, eur(p.total))), el('td', {}, go));
+          el('td', {}, eur(p.amount_work), p.overtime_hours ? el('div', { class: 'muted' }, `inclui ${String(p.overtime_hours).replace('.', ',')} h extra (${eur(p.amount_overtime)})`) : ''), el('td', {}, eur(p.amount_expenses)), el('td', {}, el('strong', {}, eur(p.total))), el('td', {}, go));
       });
       box.replaceChildren(el('div', { class: 'card' },
         el('h2', {}, 'Horas e despesas aprovadas por faturar'),

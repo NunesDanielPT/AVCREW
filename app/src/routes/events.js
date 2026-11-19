@@ -81,6 +81,10 @@ async function validateEvent(req, b) {
     event_type: str(b.event_type, 60) || null,
     client_id: optId(b.client_id),
     location_id: optId(b.location_id),
+    // Local escrito à mão (quando não está na lista de locais da empresa)
+    place_name: optId(b.location_id) ? null : (str(b.place_name, 150) || null),
+    place_address: optId(b.location_id) ? null : (str(b.place_address, 255) || null),
+    place_gps: optId(b.location_id) ? null : (str(b.place_gps, 300) || null),
     planner_id: optId(b.planner_id),
     manager_id: optId(b.manager_id),
     start_at: parseDT(b.start_at),
@@ -106,8 +110,8 @@ router.get('/events', ah(async (req, res) => {
   const q = str(req.query.q, 100);
   if (q) {
     const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-    where.push('(e.title LIKE ? OR e.code LIKE ? OR e.event_type LIKE ? OR c.name LIKE ? OR l.name LIKE ?)');
-    params.push(like, like, like, like, like);
+    where.push('(e.title LIKE ? OR e.code LIKE ? OR e.event_type LIKE ? OR c.name LIKE ? OR l.name LIKE ? OR e.place_name LIKE ?)');
+    params.push(like, like, like, like, like, like);
   }
   if (STATUSES.some(([k]) => k === req.query.status)) { where.push('e.status = ?'); params.push(req.query.status); }
   const today = DATE_RE.test(req.query.today || '') ? req.query.today : new Date().toISOString().slice(0, 10);
@@ -123,7 +127,7 @@ router.get('/events', ah(async (req, res) => {
     `SELECT COUNT(*) AS total FROM events e LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN locations l ON l.id = e.location_id ${whereSql}`, params);
   const [rows] = await req.tpool.query(
     `SELECT e.id, e.code, e.title, e.status, e.event_type, ${DT('e.start_at')} AS start_at, ${DT('e.end_at')} AS end_at,
-            c.name AS client, l.name AS location, l.city AS city,
+            c.name AS client, COALESCE(l.name, e.place_name) AS location, l.city AS city,
             (SELECT COALESCE(SUM(s.needed), 0) FROM services s WHERE s.event_id = e.id) AS needed,
             (SELECT COUNT(*) FROM assignments a JOIN services s ON s.id = a.service_id WHERE s.event_id = e.id AND a.status = 'marcado') AS confirmed,
             (SELECT COUNT(*) FROM assignments a JOIN services s ON s.id = a.service_id WHERE s.event_id = e.id AND a.status = 'solicitado') AS pending
@@ -139,6 +143,7 @@ router.get('/events/:id', ah(async (req, res) => {
     `SELECT e.id, e.code, e.title, e.status, e.event_type, e.client_id, e.location_id, e.planner_id, e.manager_id, e.notes,
             ${DT('e.start_at')} AS start_at, ${DT('e.end_at')} AS end_at, e.created_at, e.updated_at,
             c.name AS client, c.phone AS client_phone, c.email AS client_email,
+            e.place_name, e.place_address, e.place_gps, l.gps AS location_gps, l.postal_code AS location_postal,
             l.name AS location, l.address AS location_address, l.city AS location_city, l.access_info, l.contact_name AS location_contact, l.contact_phone AS location_phone,
             pu.full_name AS planner, mu.full_name AS manager
        FROM events e
@@ -166,7 +171,7 @@ router.get('/events/:id', ah(async (req, res) => {
       WHERE s.event_id = ? ORDER BY s.start_at, s.id`, [id]);
   const [assignments] = await req.tpool.execute(
     `SELECT a.id, a.service_id, a.person_id, a.status, a.role, a.notes, a.response_note, a.responded_at,
-            CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.type AS person_type,
+            CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.type AS person_type, (SELECT UNIX_TIMESTAMP(ph.updated_at) FROM person_photos ph WHERE ph.person_id = p.id) AS photo_v,
             ${manager ? 'p.phone' : 'NULL'} AS phone
        FROM assignments a JOIN services s ON s.id = a.service_id JOIN people p ON p.id = a.person_id
       WHERE s.event_id = ? ${manager ? '' : "AND a.status IN ('solicitado','marcado')"}
@@ -360,7 +365,7 @@ router.get('/services/:id/candidates', ah(async (req, res) => {
   }
 
   const [rows] = await req.tpool.query(
-    `SELECT p.id, CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.type, p.phone, p.user_id IS NOT NULL AS has_account,
+    `SELECT p.id, CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.type, p.phone, p.user_id IS NOT NULL AS has_account, (SELECT UNIX_TIMESTAMP(ph.updated_at) FROM person_photos ph WHERE ph.person_id = p.id) AS photo_v,
             (SELECT GROUP_CONCAT(d.name ORDER BY d.name SEPARATOR ', ') FROM person_departments pd JOIN departments d ON d.id = pd.department_id WHERE pd.person_id = p.id) AS departments,
             EXISTS (SELECT 1 FROM person_departments pd WHERE pd.person_id = p.id AND pd.department_id = ?) AS in_dept,
             (SELECT GROUP_CONCAT(CONCAT(k.skill, ' ', REPEAT('★', k.rating)) ORDER BY k.rating DESC, k.skill SEPARATOR ' · ') FROM person_skills k WHERE k.person_id = p.id) AS skills,
@@ -527,7 +532,7 @@ router.get('/my/services', ah(async (req, res) => {
     `SELECT a.id, a.status, a.role, a.notes, a.response_note, s.id AS service_id, s.kind, s.title AS service_title,
             ${DT('s.start_at')} AS start_at, ${DT('s.end_at')} AS end_at, d.name AS department,
             e.id AS event_id, e.code, e.title AS event_title, e.status AS event_status,
-            l.name AS location, l.city, l.address
+            COALESCE(l.name, e.place_name) AS location, l.city, COALESCE(l.address, e.place_address) AS address, COALESCE(l.gps, e.place_gps) AS gps
        FROM assignments a
        JOIN services s ON s.id = a.service_id
        JOIN events e ON e.id = s.event_id

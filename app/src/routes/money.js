@@ -3,7 +3,7 @@
 const express = require('express');
 const { tenantAudit } = require('../security');
 const { requireTenantAuth } = require('../middleware');
-const { notifyUsers, usersWithLevel } = require('../notify');
+const { notifyUsers, usersWithLevel, usersFinance } = require('../notify');
 const { decrypt } = require('../crypto');
 const { nowLocal, todayLocal } = require('../localtime');
 const F = require('../files');
@@ -15,8 +15,9 @@ const router = express.Router();
 router.use(requireTenantAuth);
 const ah = (fn) => (req, res, next) => fn(req, res).catch(next);
 const MANAGE = 50; const FINANCE = 60;
-const isMgr = (req) => req.user.role_level >= MANAGE;
-const isFin = (req) => req.user.role_level >= FINANCE;
+// O grupo Financeiro (nível 40) vê e corrige horas e despesas de toda a equipa, como um responsável
+const isMgr = (req) => req.user.role_level >= MANAGE || !!req.user.finance;
+const isFin = (req) => req.user.role_level >= FINANCE || !!req.user.finance;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DT_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})$/;
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -442,7 +443,7 @@ router.post('/expenses', ah(async (req, res) => {
     [v.person_id, v.event_id, v.spent_on, v.category, v.description, v.km, v.amount, v.file_id, req.user.id]);
   await audit(req, 'EXPENSE_CREATED', { id: r.insertId, amount: v.amount });
   const p = await personUser(req, v.person_id);
-  await notifyUsers(req, await usersWithLevel(req.tpool, MANAGE), {
+  await notifyUsers(req, [...new Set([...(await usersWithLevel(req.tpool, MANAGE)), ...(await usersFinance(req.tpool))])], {
     kind: 'expense_new', key: `expense:${r.insertId}:new`, title: `Nova despesa: ${p.name}`,
     body: `${(EXP_CATS.find(([c]) => c === v.category) || [, v.category])[1]} · ${v.amount.toFixed(2).replace('.', ',')} € · ${fmtD(v.spent_on)}`, link: '#/despesas', email: false,
   }, req.user.id);
@@ -602,18 +603,27 @@ async function billable(db, personId, from, to) {
 }
 function totals(person, entries, expenses) {
   const minutes = entries.reduce((s, e) => s + num(e.minutes), 0);
-  const days = new Set(entries.map((e) => String(e.start_at).slice(0, 10))).size;
+  const perDay = new Map();
+  for (const e of entries) { const d = String(e.start_at).slice(0, 10); perDay.set(d, (perDay.get(d) || 0) + num(e.minutes)); }
+  const days = perDay.size;
   const hours = Math.round((minutes / 60) * 100) / 100;
-  const work = person.rate_type === 'dia' ? days * num(person.daily_rate) : hours * num(person.hourly_rate);
+  // Horas extra: por dia, o que passa das "horas incluídas no dia", pagas ao valor da hora extra (se definidos)
+  const incl = num(person.day_hours) * 60; const otRate = num(person.overtime_rate);
+  let otMin = 0;
+  if (incl > 0 && otRate > 0) for (const m of perDay.values()) otMin += Math.max(0, m - incl);
+  const overtime = Math.round((otMin / 60) * 100) / 100;
+  const base = person.rate_type === 'dia' ? days * num(person.daily_rate) : (hours - overtime) * num(person.hourly_rate);
+  const work = base + overtime * otRate;
   const exp = expenses.reduce((s, x) => s + num(x.amount), 0);
-  return { hours, days, amount_work: Math.round(work * 100) / 100, amount_expenses: Math.round(exp * 100) / 100, total: Math.round((work + exp) * 100) / 100 };
+  return { hours, days, overtime_hours: overtime, amount_overtime: Math.round(overtime * otRate * 100) / 100,
+    amount_work: Math.round(work * 100) / 100, amount_expenses: Math.round(exp * 100) / 100, total: Math.round((work + exp) * 100) / 100 };
 }
 
 router.get('/billing/preview', ah(async (req, res) => {
   if (!isFin(req)) return forbid(res);
   const { from, to } = period(req);
   const [people] = await req.tpool.execute(
-    `SELECT p.id, CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.type, p.company_name, p.rate_type, p.hourly_rate, p.daily_rate
+    `SELECT p.id, CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.type, p.company_name, p.rate_type, p.hourly_rate, p.daily_rate, p.day_hours, p.overtime_rate
        FROM people p WHERE p.is_active = 1 AND p.type IN ('freelancer','prestador') ORDER BY p.last_name, p.first_name`);
   const out = [];
   for (const p of people) {
@@ -633,7 +643,7 @@ router.post('/billing/invoices', ah(async (req, res) => {
   const b = req.body || {};
   const personId = pid(b.person_id);
   if (!personId || !validDate(b.from) || !validDate(b.to) || b.to < b.from) return bad(res, 'Pessoa ou período inválido.');
-  const [[person]] = await req.tpool.execute('SELECT id, rate_type, hourly_rate, daily_rate FROM people WHERE id = ?', [personId]);
+  const [[person]] = await req.tpool.execute('SELECT id, rate_type, hourly_rate, daily_rate, day_hours, overtime_rate FROM people WHERE id = ?', [personId]);
   if (!person) return bad(res, 'Pessoa não encontrada.');
   const conn = await req.tpool.getConnection();
   try {

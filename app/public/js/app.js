@@ -82,6 +82,8 @@
   document.querySelectorAll('[data-res]').forEach((a) => { if (!state.meta.resources[a.dataset.res]) a.remove(); });
   if (!Object.keys(state.meta.resources).length) document.querySelector('[data-need="dados"]')?.remove();
   document.querySelectorAll('[data-min-level]').forEach((n) => { if (state.me.role.level < Number(n.dataset.minLevel)) n.remove(); });
+  // Área de finanças: Moderação/Admin e o grupo Financeiro; os atalhos "da equipa" só aparecem ao Financeiro
+  document.querySelectorAll('[data-cap="finance"]').forEach((n) => { if (!state.me.finance || (n.dataset.onlyFin && state.me.role.code !== 'financeiro')) n.remove(); });
   // Botão "Instalar app" (Android/iPhone/computador)
   const instBtn = document.getElementById('install-app');
   if (instBtn && window.AV_PWA) {
@@ -110,11 +112,14 @@
   function buildTabbar() {
     const bar = $('tabbar');
     const mgr = state.me.role.level >= 50;
-    const items = mgr
+    const fin = state.me.role.code === 'financeiro';
+    const items = fin
+      ? [['freelancers', '🧾', 'Faturas'], ['despesas?scope=team', '💶', 'Despesas'], ['horas?scope=team', '⏱', 'Horas'], ['financas/pessoas', '👥', 'Pessoas']]
+      : mgr
       ? [['hoje', '⏱', 'Hoje'], ['calendario', '📅', 'Calendário'], ['aprovar', '✔', 'Aprovar'], ['eventos', '🎤', 'Eventos']]
       : [['hoje', '⏱', 'Hoje'], ['calendario', '📅', 'Calendário'], ['meus-servicos', '🗓', 'Serviços'],
         ['freelancer', 'prestador'].includes(state.me.personType) ? ['faturas', '🧾', 'Faturas'] : ['despesas', '🧾', 'Despesas']];
-    bar.replaceChildren(...items.map(([r, ic, t]) => el('a', { href: `#/${r}`, 'data-route': r }, el('span', { class: 'tb-i' }, ic), el('span', { class: 'tb-l' }, t))),
+    bar.replaceChildren(...items.map(([r, ic, t]) => el('a', { href: `#/${r}`, 'data-route': r.split('?')[0] }, el('span', { class: 'tb-i' }, ic), el('span', { class: 'tb-l' }, t))),
       el('button', { type: 'button', class: 'more', onclick: () => { $('side').classList.add('open'); $('scrim').classList.add('open'); } }, el('span', { class: 'tb-i' }, '☰'), el('span', { class: 'tb-l' }, 'Mais')));
   }
   function applyMode() {
@@ -195,7 +200,7 @@
   // ---------- Router ----------
   const routes = [
     // Início: "Hoje" (ponto) para quem trabalha no terreno e no telemóvel; calendário para responsáveis no computador
-    [/^$/, () => { location.replace(state.me.role.level < 50 || window.innerWidth < 760 ? '#/hoje' : '#/calendario'); }],
+    [/^$/, () => { location.replace(state.me.role.code === 'financeiro' ? '#/freelancers' : state.me.role.level < 50 || window.innerWidth < 760 ? '#/hoje' : '#/calendario'); }],
     [/^painel$/, dashboard],
     [/^dados\/([a-z_]+)$/, (m) => resourceList(m[1])],
     [/^dados\/([a-z_]+)\/novo$/, (m) => resourceForm(m[1], null)],
@@ -496,7 +501,7 @@
 
     const listFields = [
       ...r.fields.filter((f) => f.list && !f.encrypted),
-      ...(r.listExtras || []).map((x) => ({ ...x, type: 'extra' })),
+      ...(r.listExtras || []).filter((x) => !x.hidden).map((x) => ({ ...x, type: 'extra' })),
     ];
     const params = { q: '', page: 1, filters: { is_active: '1' } };
 
@@ -552,7 +557,11 @@
       }
       const tbody = el('tbody');
       for (const row of data.rows) {
-        const tr = el('tr', { tabindex: '0' }, ...listFields.map((f, i) => el('td', { class: i === 0 ? 'first' : '' }, cellValue(f, row))));
+        const tr = el('tr', { tabindex: '0', class: key === 'people' && ['freelancer', 'prestador'].includes(row.type) ? 'row-fl' : '' }, ...listFields.map((f, i) => el('td', { class: i === 0 ? 'first' : '' },
+          // Pessoas: foto pequena antes do nome e destaque de freelancer/prestador
+          key === 'people' && f.name === 'first_name' ? el('span', { class: 'pname' }, AV.avatar(row.id, `${row.first_name || ''} ${row.last_name || ''}`, row._photo, 'xs'), el('span', {}, row.first_name || ''))
+            : key === 'people' && f.name === 'type' && row.type !== 'funcionario' ? AV.typeTag(row.type)
+            : cellValue(f, row))));
         const open = () => { location.hash = `#/dados/${key}/${row.id}`; };
         tr.addEventListener('click', open);
         tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
@@ -643,11 +652,13 @@
     }
     if ('is_active' in rec) headPills.push(el('span', { class: 'pill ' + (rec.is_active ? 'on' : 'off') }, rec.is_active ? 'Activo' : 'Inactivo'));
     const photo = key === 'people' ? el('img', { class: 'avatar-lg', alt: '', src: `/api/photos/${id}` }) : null;
+    if (key === 'people' && ['freelancer', 'prestador'].includes(rec.type) && state.me.finance) headPills.push(el('a', { class: 'pill accent', href: `#/freelancers/${id}` }, '🧾 Faturas e condições ›'));
     if (photo) photo.addEventListener('error', () => photo.replaceWith(el('span', { class: 'avatar avatar-lg' }, initials(rec._title))));
     view.append(el('div', { class: 'card detail-head' },
       photo || '',
       el('div', { class: 'grow' }, el('h2', {}, rec._title || r.singular), el('div', { class: 'chips-ro' }, ...headPills),
         el('div', { class: 'meta-line' }, `Criado ${fmtDateTime(rec.created_at)} · Última alteração ${fmtDateTime(rec.updated_at)}`)),
+      key === 'locations' ? AV.directionsBtn({ name: rec.name, address: rec.address, postal: rec.postal_code, city: rec.city, gps: rec.gps }, 'btn') : '',
       r.canEdit ? el('a', { class: 'btn', href: `#/dados/${key}/${id}/editar` }, '✎ Editar') : ''));
 
     // Acesso à plataforma (pessoas)
@@ -1103,7 +1114,8 @@
           actions = el('td', {}, el('div', { class: 'toolbar' }, roleSel, toggle, reset, extra));
         }
         tbody.append(el('tr', {},
-          el('td', { class: 'first' }, u.full_name, el('div', { class: 'muted' }, [u.username, u.email].filter(Boolean).join(' · '))),
+          el('td', { class: 'first' }, el('div', { class: 'pname' }, AV.avatar(u.person_id, u.full_name, u.photo_v, 'sm'),
+            el('div', {}, u.full_name, ' ', AV.typeTag(u.person_type), el('div', { class: 'muted' }, [u.username, u.email].filter(Boolean).join(' · '))))),
           el('td', {}, el('span', { class: 'pill accent' }, u.role_name)),
           el('td', {}, status),
           el('td', {}, fmtDateTime(u.last_login_at)),
@@ -1358,8 +1370,19 @@
       const br = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
       return `${br} · ${os}`;
     };
+    // Quanto tempo fica com a sessão aberta sem usar a app
+    const keepSel = el('select', { 'aria-label': 'Terminar a sessão' },
+      ...[[30, 'ao fim de 30 min sem usar'], [60, 'ao fim de 1 hora sem usar'], [120, 'ao fim de 2 horas sem usar'], [480, 'ao fim de 8 horas sem usar'], [43200, 'nunca — manter sessão iniciada (30 dias)']]
+        .map(([v, l]) => el('option', { value: String(v) }, l)));
+    api('GET', '/api/me/prefs/session_keep').then((r) => { keepSel.value = String((r.ok && r.data.value && r.data.value.minutes) || 30); });
+    keepSel.addEventListener('change', async () => {
+      const r = await api('PUT', '/api/me/prefs/session_keep', { value: { minutes: Number(keepSel.value) } });
+      toast(r.ok ? 'Guardado — aplica-se já a esta sessão' : r.data.message);
+    });
     view.append(el('div', { class: 'card' },
       el('div', { class: 'section-head' }, el('h2', {}, 'Segurança'), el('a', { class: 'btn', href: '/alterar-password' }, 'Alterar password')),
+      el('div', { class: 'field' }, el('label', {}, 'Terminar a sessão automaticamente'), keepSel,
+        el('small', { class: 'hint' }, 'Em "nunca", a sessão fica aberta neste dispositivo enquanto o usar (pede o login de novo após 30 dias sem uso ou 90 dias no total). Use só no seu telemóvel/computador pessoal.')),
       el('p', { class: 'muted' }, 'Sessões abertas com a sua conta. Se não reconhecer alguma, termine-a e altere a password.'),
       el('div', { class: 'people' }, ...sessions.map((x) => el('div', { class: 'person-row' + (x.current ? ' mine' : '') },
         el('span', { class: 'avatar sm' }, x.current ? '✓' : '•'),

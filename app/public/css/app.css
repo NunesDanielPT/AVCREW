@@ -862,3 +862,45 @@ body.m .clock-live { font-size: 52px; }
 .file-pair { display: inline-flex; align-items: center; gap: 4px; }
 @media (max-width: 640px) { .doc-row { flex-wrap: wrap; } .doc-btns { width: 100%; } .doc-btns > * { flex: 1; text-align: center; } }
 .push-steps { margin: 8px 0 10px 18px; padding: 0; display: grid; gap: 6px; line-height: 1.45; font-size: 14px; }
+
+/* ---- Fotos pequenas antes do nome + destaque freelancer ---- */
+img.avatar { object-fit: cover; padding: 0; background: var(--surface-3); }
+.avatar.xs { width: 24px; height: 24px; font-size: 10px; }
+.pname { display: inline-flex; align-items: center; gap: 8px; min-width: 0; vertical-align: middle; }
+.pname-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pill.type-freelancer { background: #fff1e6; color: #c2410c; border: 1px solid #fdba74; }
+.pill.type-prestador { background: #eef2ff; color: #4338ca; border: 1px solid #a5b4fc; }
+[data-theme="dark"] .pill.type-freelancer { background: #3b2416; color: #fdba74; border-color: #7c3a12; }
+[data-theme="dark"] .pill.type-prestador { background: #1e2140; color: #a5b4fc; border-color: #3730a3; }
+.person-row.fl { box-shadow: inset 3px 0 0 #f97316; }
+td.first .pname { font-weight: 600; }
+
+/* ---- Ficha financeira do freelancer ---- */
+.fin-head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.fin-head .grow { min-width: 200px; }
+.fin-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 12px 0; }
+.fin-kpis .k { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; }
+.fin-kpis .k b { display: block; font-size: 18px; }
+.fin-kpis .k small { color: var(--muted); }
+.cond-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px 14px; }
+.cond-grid .c small { display: block; color: var(--muted); font-size: 12px; }
+.cond-grid .c b { font-size: 14.5px; }
+.fl-people { display: grid; gap: 8px; }
+.fl-person { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); text-decoration: none; color: inherit; }
+.fl-person:hover { border-color: var(--accent); }
+.fl-person .grow { min-width: 0; }
+.fl-person .amt { text-align: right; font-size: 13px; white-space: nowrap; }
+.inv-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.mailed { color: var(--ok); font-size: 12px; }
+tr.row-fl td.first { box-shadow: inset 3px 0 0 #f97316; }
+
+/* ---- Folha "Obter direcções" ---- */
+.sheet-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 460px; background: var(--surface); border-radius: 18px 18px 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); display: grid; gap: 8px; box-shadow: 0 -10px 40px rgba(0,0,0,.25); }
+@media (min-width: 761px) { .sheet-scrim { align-items: center; } .sheet { border-radius: 18px; } }
+.sheet-h { padding: 4px 6px 8px; }
+.sheet-opt { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 12px; background: var(--surface-2); color: var(--text); text-decoration: none; font-weight: 600; font-size: 15px; border: 0; width: 100%; text-align: left; cursor: pointer; font-family: inherit; }
+.sheet-opt:hover { background: var(--surface-3); }
+.sheet-opt .ic { font-size: 20px; width: 26px; text-align: center; }
+.sheet-cancel { margin-top: 4px; }
+.place-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

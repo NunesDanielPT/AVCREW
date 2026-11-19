@@ -7,6 +7,7 @@ window.AV_HELP = (() => {
     { level: 80, name: 'Admin', short: 'Admin', desc: 'Dono da conta da empresa. Pode tudo dentro da empresa, incluindo definições, logotipo e gerir outros Admins.' },
     { level: 60, name: 'Moderação', short: 'Moder.', desc: 'Gestão e finanças: tudo o que o Header faz, mais apagar, valores (€), faturação, estatísticas e saldos de férias.' },
     { level: 50, name: 'Header', short: 'Header', desc: 'Chefe de equipa / produção: cria eventos, escala pessoas, gere dados base, aprova despesas e férias e corrige horas.' },
+    { level: 40, name: 'Financeiro', short: 'Financ.', desc: 'Área só de finanças: horas e despesas da equipa, faturas dos freelancers (descarregar, marcar paga e avisar por email), condições acordadas (valor/dia, hora extra…), apuramento e estatísticas. Não cria eventos nem escala pessoas.' },
     { level: 20, name: 'Funcionário', short: 'Func.', desc: 'Equipa da casa: vê os seus serviços, regista ponto, despesas e km, pede férias (tem saldo de férias).' },
     { level: 10, name: 'Freelancer', short: 'Freel.', desc: 'Colaborador externo: vê os seus serviços, regista ponto, despesas de refeição e vê os seus pagamentos.' },
   ];
@@ -67,6 +68,8 @@ window.AV_HELP = (() => {
     { area: 'Finanças e relatórios', items: [
       ['Enviar faturas / recibos verdes (com os eventos a que se referem)', [N, N, N, N, O], 'Só freelancers e prestadores. Podem editar ou apagar enquanto está "Em análise".'],
       ['Separador "Freelancers": faturas por evento, marcar Em análise / Paga / Recusada', [Y, Y, N, N, N]],
+      ['Ficha de cada freelancer: todas as faturas, descarregar, estado e email "fatura paga"', [Y, Y, N, N, N]],
+      ['Pessoas & condições acordadas (valor/dia ou hora, horas incluídas, hora extra, horário)', [Y, Y, N, N, N], 'O apuramento de horas conta as horas extra acima das horas incluídas no dia.'],
       ['Apuramento de horas de freelancers (documentos internos)', [Y, Y, N, N, O], 'O freelancer vê os seus documentos emitidos/pagos.'],
       ['Estatísticas (pessoas, departamentos, km, clientes…)', [Y, Y, N, N, N]],
       ['Exportar Excel: horas, despesas e km', [Y, Y, Y, O, O], 'Funcionário/Freelancer exportam só os seus.'],
@@ -79,6 +82,19 @@ window.AV_HELP = (() => {
       ['Definições: logotipo e email de boas-vindas', [Y, N, N, N, N]],
     ] },
   ];
+
+  // Coluna do grupo Financeiro (nível 40): por omissão igual ao Funcionário; nas finanças pode quase tudo
+  const FIN_COL = {
+    'Ver e corrigir as horas da equipa': Y, 'Aprovar / recusar despesas': Y, 'Marcar despesas como pagas': Y, 'Relatório de despesas do evento': Y,
+    'Ver e alterar valores': Y, 'NIF e IBAN': O, 'Banco de horas da equipa': Y, 'Separador "Freelancers"': Y, 'Ficha de cada freelancer': Y,
+    'Pessoas & condições': Y, 'Apuramento de horas': Y, 'Estatísticas': Y, 'Exportar Excel: horas': Y, 'Exportar Excel: faturação': Y,
+    'Enviar faturas': N,
+  };
+  const FIN_IDX = ROLES.findIndex((r) => r.level === 40);
+  for (const g of MATRIX) for (const it of g.items) {
+    const k = Object.keys(FIN_COL).find((x) => it[0].startsWith(x));
+    it[1].splice(FIN_IDX, 0, k ? FIN_COL[k] : it[1][FIN_IDX]);
+  }
 
   // Tutorial: cada guia tem nível mínimo para aparecer (minLevel) e passos
   const GUIDES = [
@@ -175,18 +191,25 @@ window.AV_HELP = (() => {
       'Depois marque "Emitida" e, quando pagar, "Paga" (anexe o recibo verde). O freelancer é avisado e vê em "Os meus pagamentos".',
       'Se houver um erro, "Anular" devolve as horas e despesas a "por faturar".',
     ] },
-    { id: 'freelancers', icon: '💶', title: 'Pagar faturas de freelancers', minLevel: 60, steps: [
-      'Abra "Freelancers (faturas)". "Por evento" mostra, em cada evento, os freelancers que lá trabalharam e se a fatura está em falta, em análise ou paga.',
+    { id: 'freelancers', icon: '💶', title: 'Pagar faturas de freelancers', minLevel: 60, fin: true, steps: [
+      'Abra "Freelancers (faturas)". O separador "Freelancers" lista cada freelancer com o que tem por pagar — toque num para abrir a ficha.',
+      'Na ficha vê todas as faturas que ele já emitiu, as condições acordadas e os eventos ainda sem fatura. "⬇ Descarregar" guarda a fatura; "✔ Paga" pede a data e pode enviar logo um email a avisar que está paga; "✉ Enviar email" envia o aviso quando quiser.',
+      '"Por evento" mostra, em cada evento, os freelancers que lá trabalharam e se a fatura está em falta, em análise ou paga.',
       'No separador "Faturas" vê cada fatura com a foto/PDF e os eventos. Marque "✔ Paga" (indica a data), "Em análise" ou "Recusar" (com motivo). O freelancer é avisado.',
       'Dentro de cada evento aparece também a secção "Faturas de freelancers".',
       'Use o filtro de estado e as datas, e "⬇ Excel" para enviar à contabilidade.',
+    ] },
+    { id: 'condicoes', icon: '🤝', title: 'Condições acordadas de cada pessoa', minLevel: 60, fin: true, steps: [
+      'Em "Finanças › Pessoas & condições" vê de uma vez o que está acordado com cada pessoa (valor por dia ou por hora, hora extra, horário).',
+      'Toque em ✎ para alterar. "Horas incluídas no dia" + "Valor da hora extra": no apuramento, o que passar dessas horas em cada dia é pago como extra.',
+      'Moderação e Admin vêem os mesmos campos na ficha da pessoa (grupo "Valores e horário").',
     ] },
     { id: 'saldos', icon: '📅', title: 'Saldos de férias da equipa', minLevel: 60, steps: [
       '"Férias & ausências" › "Saldos de férias": direito, transitados, gozados, pendentes e disponíveis por pessoa.',
       '"Ajustar" muda os dias de um ano específico (ex.: 1.º ano de contrato) e os dias transitados do ano anterior.',
       'O Admin define em "Regras da empresa" os dias base (22 por omissão), se o Carnaval é folga e o feriado municipal.',
     ] },
-    { id: 'estatisticas', icon: '📊', title: 'Estatísticas e exportações', minLevel: 60, steps: [
+    { id: 'estatisticas', icon: '📊', title: 'Estatísticas e exportações', minLevel: 60, fin: true, steps: [
       '"Estatísticas": escolha o período (ex.: "Este ano") — eventos, horas por departamento, km por viatura, despesas, faturação.',
       'As tabelas "Por pessoa" e "Por departamento" ordenam-se tocando no título da coluna.',
       '"⬇ Estatísticas completas (Excel)" gera um ficheiro com uma folha por tema; os outros botões exportam horas, despesas, km, faturação e eventos.',

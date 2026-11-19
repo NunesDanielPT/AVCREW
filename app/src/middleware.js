@@ -43,6 +43,8 @@ async function requireTenantAuth(req, res, next) {
 
     req.tenant = tenant;
     req.tpool = tpool;
+    // Finanças: Moderação/Admin (≥60) ou o grupo "Financeiro"
+    user.finance = user.role_level >= 60 || user.role_code === 'financeiro';
     req.user = user;
     if (user.must_change_password && !isPendingAllowed(req)) {
       return res.status(403).json({ error: 'PASSWORD_CHANGE_REQUIRED' });

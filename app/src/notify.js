@@ -65,6 +65,26 @@ async function sendEmails(ctx, userIds, n) {
   }
 }
 
+// Email directo a um endereço (ex.: "a sua fatura foi paga"), com o logótipo e o rodapé AVCREW.
+// Não depende das preferências de notificação: é uma comunicação enviada de propósito por um responsável.
+async function sendDirectEmail(ctx, to, n) {
+  if (!(await mailer.enabled())) { const e = new Error('SMTP não configurado'); e.code = 'SMTP_DISABLED'; throw e; }
+  const [tpl, logo, info] = await Promise.all([
+    getWelcomeTemplate(ctx.tpool).catch(() => ({})),
+    getLogo(ctx.tpool).catch(() => null),
+    loginInfo({ tenant: ctx.tenant, protocol: ctx.protocol || 'http', get: ctx.get || (() => '') }).catch(() => null),
+  ]);
+  const appUrl = info && /^https?:\/\/[^/]+/.test(info.link) ? info.link.replace(/\/login$/, '/app') : null;
+  const m = renderNotification({
+    empresa: ctx.tenant.name, title: n.title, body: n.body, accent: tpl.accent,
+    link: appUrl && n.link ? `${appUrl}${n.link}` : null, linkLabel: n.linkLabel,
+    logoSrc: logo ? 'cid:empresa-logo' : null,
+    footerNote: `Mensagem enviada por ${ctx.tenant.name} através da plataforma.`,
+  });
+  const attachments = logo ? [{ filename: `logo.${logo.mime.split('/')[1]}`, content: logo.buffer, contentType: logo.mime, cid: 'empresa-logo' }] : [];
+  await mailer.sendMail({ to, subject: m.subject, html: m.html, text: m.text, fromName: ctx.tenant.name, replyTo: n.replyTo || tpl.replyTo, attachments });
+}
+
 // Utilizadores activos com nível mínimo (ex.: responsáveis que aprovam ausências)
 async function usersWithLevel(tpool, minLevel) {
   const [rows] = await tpool.execute(
@@ -72,4 +92,11 @@ async function usersWithLevel(tpool, minLevel) {
   return rows.map((r) => r.id);
 }
 
-module.exports = { notifyUsers, usersWithLevel };
+// Quem trata das finanças: Moderação/Admin e o grupo "Financeiro"
+async function usersFinance(tpool) {
+  const [rows] = await tpool.execute(
+    "SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.is_active = 1 AND (r.level >= 60 OR r.code = 'financeiro')");
+  return rows.map((r) => r.id);
+}
+
+module.exports = { notifyUsers, usersWithLevel, usersFinance, sendDirectEmail };
