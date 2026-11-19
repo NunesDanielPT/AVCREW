@@ -121,7 +121,10 @@ function startPurgeScheduler() {
   setInterval(run, 6 * 60 * 60 * 1000).unref();
 }
 
+const clearCache = () => cache.clear();
+
 module.exports = {
+  clearCache,
   migratePlatform, getSetting, setSetting, getSmtp, saveSmtp, retentionDays, purgeLogs, startPurgeScheduler,
   isPlatformMigrated: () => platformMigrationsOk,
 };

@@ -244,7 +244,7 @@ window.AV_EXT.push((ctx) => {
         const mineRow = data.myPersonId && a.person_id === data.myPersonId;
         const row = el('div', { class: 'person-row' + (mineRow ? ' mine' : '') + (['freelancer', 'prestador'].includes(a.person_type) ? ' fl' : '') },
           AV.avatar(a.person_id, a.name, a.photo_v, 'sm'),
-          el('div', { class: 'grow' }, el('strong', {}, a.name), ' ', AV.typeTag(a.person_type), el('div', { class: 'muted' },
+          el('div', { class: 'grow' }, canEdit ? el('a', { href: `#/dados/people/${a.person_id}`, class: 'plain-link' }, el('strong', {}, a.name)) : el('strong', {}, a.name), ' ', AV.typeTag(a.person_type), el('div', { class: 'muted' },
             [a.role, a.phone, a.response_note ? `“${a.response_note}”` : ''].filter(Boolean).join(' · '))));
         if (canEdit) {
           const st = select(m.assignmentStatuses, a.status);
@@ -600,7 +600,55 @@ window.AV_EXT.push((ctx) => {
     load();
   }
 
+  // ---------- Eventos de uma pessoa (histórico com pesquisa) ----------
+  async function personEvents(personId) {
+    const m = await meta();
+    let scope = 'past'; let q = '';
+    const box = el('div');
+    const search = el('input', { type: 'search', class: 'search', placeholder: 'Pesquisar por evento, código, cliente, local ou serviço…', 'aria-label': 'Pesquisar' });
+    const tabs = el('div', { class: 'tabs' });
+    for (const [v, t] of [['past', 'Realizados'], ['future', 'Próximos'], ['all', 'Todos']]) {
+      const b = el('button', { class: 'tab' + (scope === v ? ' active' : '') }, t);
+      b.addEventListener('click', () => { scope = v; tabs.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b)); load(); });
+      tabs.append(b);
+    }
+    setTitle('Eventos', [el('a', { class: 'ghost', href: `#/dados/people/${personId}` }, '‹ Ficha')]);
+    view.append(tabs, el('div', { class: 'toolbar' }, search), box);
+    search.addEventListener('input', debounce(() => { q = search.value.trim(); load(); }, 250));
+    const hm = (m) => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
+    async function load() {
+      const { ok, data } = await api('GET', `/api/people/${personId}/events?scope=${scope}&q=${encodeURIComponent(q)}`);
+      if (!ok) { box.replaceChildren(errorBox(data.message || 'Não foi possível carregar.')); return; }
+      setTitle(`Eventos de ${data.person.name}`, [el('a', { class: 'ghost', href: ctx.state.me.role.level >= 50 ? `#/dados/people/${personId}` : '#/conta' }, '‹ Voltar')]);
+      const ev = data.events;
+      const totalMin = ev.reduce((a, e) => a + e.minutes, 0);
+      if (!ev.length) { box.replaceChildren(el('div', { class: 'card empty-state' }, el('h2', {}, q ? 'Sem resultados' : 'Sem eventos'), el('p', {}, q ? 'Tente outra pesquisa.' : scope === 'past' ? 'Ainda não trabalhou em nenhum evento já terminado.' : 'Nenhum evento encontrado.'))); return; }
+      const tbody = el('tbody');
+      for (const e of ev) {
+        const tr = el('tr', { tabindex: '0', class: 'clickable' },
+          el('td', { class: 'first' }, el('strong', {}, e.title), el('div', { class: 'muted' }, e.code)),
+          el('td', {}, fmtRange(e.start_at, e.end_at)),
+          el('td', {}, [e.client, e.location].filter(Boolean).join(' · ') || '—'),
+          el('td', {}, e.services || '—', e.roles ? el('div', { class: 'muted' }, e.roles) : ''),
+          el('td', {}, e.minutes ? hm(e.minutes) : '—'),
+          el('td', {}, el('span', { class: 'pill ' + (STATUS_CLASS[e.status] || '') }, lbl(m.statuses, e.status))));
+        const open = () => { location.hash = `#/eventos/${e.id}`; };
+        tr.addEventListener('click', open);
+        tr.addEventListener('keydown', (x) => { if (x.key === 'Enter') open(); });
+        tbody.append(tr);
+      }
+      box.replaceChildren(
+        el('div', { class: 'tiles mini' },
+          el('div', { class: 'tile' }, el('span', { class: 'n' }, String(ev.length)), el('span', { class: 'l' }, ev.length === 500 ? 'eventos (primeiros 500)' : 'eventos')),
+          el('div', { class: 'tile' }, el('span', { class: 'n' }, hm(totalMin)), el('span', { class: 'l' }, 'horas registadas'))),
+        el('div', { class: 'table-card' }, el('div', { class: 'table-scroll' }, el('table', { class: 'data' },
+          el('thead', {}, el('tr', {}, ...['Evento', 'Datas', 'Cliente / local', 'Serviços', 'Horas', 'Estado'].map((h) => el('th', {}, h)))), tbody))));
+    }
+    load();
+  }
+
   return [
+    [/^pessoas\/(\d+)\/eventos$/, (mm) => personEvents(Number(mm[1]))],
     [/^eventos$/, eventsList],
     [/^eventos\/novo$/, () => eventForm(null)],
     [/^eventos\/(\d+)$/, (mm) => eventView(Number(mm[1]))],

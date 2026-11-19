@@ -523,6 +523,39 @@ router.delete('/event-vehicles/:id', ah(async (req, res) => {
 }));
 
 // =============== OS MEUS SERVIÇOS ===============
+// Histórico de uma pessoa: eventos em que esteve marcada (responsáveis, finanças ou a própria pessoa)
+router.get('/people/:id/events', ah(async (req, res) => {
+  const id = pid(req.params.id); if (!id) return notFound(res, 'Pessoa');
+  const [[p]] = await req.tpool.execute("SELECT id, user_id, CONCAT_WS(' ', first_name, last_name) AS name, type FROM people WHERE id = ?", [id]);
+  if (!p) return notFound(res, 'Pessoa');
+  if (!canManage(req) && !req.user.finance && p.user_id !== req.user.id) return forbid(res);
+  const scope = ['past', 'future', 'all'].includes(req.query.scope) ? req.query.scope : 'past';
+  const where = ["a.person_id = ?", "a.status = 'marcado'"]; const params = [id];
+  const now = require('../localtime').nowLocal();
+  if (scope === 'past') { where.push('e.end_at < ?'); params.push(now); }
+  if (scope === 'future') { where.push('e.end_at >= ?'); params.push(now); }
+  const q = str(req.query.q, 100);
+  if (q) {
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    where.push('(e.title LIKE ? OR e.code LIKE ? OR e.event_type LIKE ? OR c.name LIKE ? OR l.name LIKE ? OR e.place_name LIKE ? OR s.title LIKE ?)');
+    params.push(like, like, like, like, like, like, like);
+  }
+  const [rows] = await req.tpool.execute(
+    `SELECT e.id, e.code, e.title, e.status, e.event_type, ${DT('e.start_at')} AS start_at, ${DT('e.end_at')} AS end_at,
+            c.name AS client, COALESCE(l.name, e.place_name) AS location,
+            GROUP_CONCAT(DISTINCT COALESCE(NULLIF(s.title, ''), s.kind) ORDER BY s.start_at SEPARATOR ', ') AS services,
+            GROUP_CONCAT(DISTINCT NULLIF(a.role, '') SEPARATOR ', ') AS roles,
+            COUNT(DISTINCT s.id) AS n_services,
+            (SELECT COALESCE(SUM(GREATEST(TIMESTAMPDIFF(MINUTE, te.start_at, te.end_at) - te.break_minutes, 0)), 0)
+               FROM time_entries te WHERE te.person_id = ? AND te.event_id = e.id AND te.end_at IS NOT NULL) AS minutes
+       FROM assignments a JOIN services s ON s.id = a.service_id JOIN events e ON e.id = s.event_id
+       LEFT JOIN clients c ON c.id = e.client_id LEFT JOIN locations l ON l.id = e.location_id
+      WHERE ${where.join(' AND ')}
+      GROUP BY e.id, e.code, e.title, e.status, e.event_type, e.start_at, e.end_at, c.name, l.name, e.place_name
+      ORDER BY e.start_at DESC LIMIT 500`, [id, ...params]);
+  res.json({ person: { id: p.id, name: p.name, type: p.type }, scope, events: rows.map((r) => ({ ...r, minutes: Number(r.minutes || 0), n_services: Number(r.n_services) })) });
+}));
+
 router.get('/my/services', ah(async (req, res) => {
   const me = await myPersonId(req);
   if (!me) return res.json({ linked: false, items: [] });

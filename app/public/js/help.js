@@ -224,6 +224,13 @@ window.AV_HELP = (() => {
   ];
 
   const SUPERADMIN = [
+    { icon: '💾', title: 'Cópias de segurança e mudar de máquina', steps: [
+      '"Cópias de segurança" › escolha "Todas as empresas" (completa) ou uma empresa, uma password para a cópia (guarde-a!) e a sua password. Fica um ficheiro .avcrew cifrado.',
+      '⬇ Descarregar leva a cópia para o seu PC — guarde-a fora do servidor (disco externo, nuvem).',
+      'Para mudar de máquina: instale a stack na máquina nova, entre no Super Admin, "Carregar uma cópia" e ↺ Restaurar › "Tudo". Depois entre com a sua conta antiga.',
+      'Para testar uma cópia sem mexer em nada: ↺ Restaurar › "Só uma empresa" › "Criar como empresa nova".',
+      'Em "Empresas" vê o espaço ocupado por cada empresa (base de dados + ficheiros) e o espaço livre no disco.',
+    ] },
     { icon: '🏢', title: 'Criar uma empresa', steps: [
       '"Empresas" › "+ Nova empresa": nome, código (usado no login) e o primeiro Admin.',
       'Cada empresa tem a sua própria base de dados, isolada das outras.',

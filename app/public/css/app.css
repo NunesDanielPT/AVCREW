@@ -909,3 +909,6 @@ tr.row-fl td.first { box-shadow: inset 3px 0 0 #f97316; }
 .today-svc { flex-wrap: wrap; row-gap: 8px; }
 .today-svc > .grow { flex: 1 1 100%; min-width: 0; }
 .today-svc > button { flex: 0 0 auto; }
+a.plain-link { color: inherit; text-decoration: none; }
+a.plain-link:hover { text-decoration: underline; }
+tr.clickable { cursor: pointer; }

@@ -658,6 +658,7 @@
       photo || '',
       el('div', { class: 'grow' }, el('h2', {}, rec._title || r.singular), el('div', { class: 'chips-ro' }, ...headPills),
         el('div', { class: 'meta-line' }, `Criado ${fmtDateTime(rec.created_at)} · Última alteração ${fmtDateTime(rec.updated_at)}`)),
+      key === 'people' ? el('a', { class: 'btn', href: `#/pessoas/${id}/eventos` }, '📅 Eventos realizados') : '',
       key === 'locations' ? AV.directionsBtn({ name: rec.name, address: rec.address, postal: rec.postal_code, city: rec.city, gps: rec.gps }, 'btn') : '',
       r.canEdit ? el('a', { class: 'btn', href: `#/dados/${key}/${id}/editar` }, '✎ Editar') : ''));
 

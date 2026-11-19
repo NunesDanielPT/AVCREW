@@ -18,6 +18,14 @@
   const fmtDT = (d) => (d ? new Date(d).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : '—');
   const fmtTime = (d) => (d ? new Date(d).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
   function toast(t) { const x = $('toast'); x.textContent = t; x.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { x.hidden = true; }, 2800); }
+  const fmtBytes = (n) => { n = Number(n || 0); if (n < 1024) return `${n} B`; const u = ['KB', 'MB', 'GB', 'TB']; let i = -1; do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1); return `${n.toLocaleString('pt-PT', { maximumFractionDigits: n < 10 ? 1 : 0 })} ${u[i]}`; };
+  // Espaço de uma empresa: total + detalhe (base de dados / ficheiros); destaca acima de 1 GB e 5 GB
+  const spaceCell = (x) => {
+    if (!x) return '—';
+    const cls = x.total > 5 * 1024 ** 3 ? 'pill suspended' : x.total > 1024 ** 3 ? 'pill warn' : '';
+    return el('div', {}, cls ? el('span', { class: cls }, fmtBytes(x.total)) : el('strong', {}, fmtBytes(x.total)),
+      el('div', { class: 'sub' }, `BD ${fmtBytes(x.dbBytes)} · ${x.files} ficheiro${x.files === 1 ? '' : 's'} ${fmtBytes(x.filesBytes)}`));
+  };
   const msgBox = () => el('div', { class: 'msg', role: 'alert', hidden: '' });
   const say = (box, text, ok) => { box.hidden = false; box.className = 'msg ' + (ok ? 'success' : 'error'); box.textContent = text; };
   const field = (label, input, hint) => el('div', {}, el('label', {}, label), input, hint ? el('small', { class: 'hint' }, hint) : '');
@@ -31,6 +39,7 @@
     document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (tab || 'empresas')));
     view.replaceChildren();
     if (tab === 'registos') return logsView(query);
+    if (tab === 'copias') return backupsView(query);
     if (tab === 'email') return settingsView();
     if (tab === 'conta') return accountView();
     if (tab === 'ajuda') return helpView();
@@ -104,22 +113,28 @@
     const empty = el('p', { class: 'muted empty', hidden: '' }, 'Ainda não existem empresas. Crie a primeira em “+ Nova empresa”.');
     panel.append(el('div', { class: 'panel-head' }, el('h2', {}, 'Empresas'), newBtn), formBox,
       el('div', { class: 'table-wrap' }, el('table', { class: 'list' },
-        el('thead', {}, el('tr', {}, ...['Empresa', 'Código', 'NIF', 'Estado', 'Criada', ''].map((h) => el('th', {}, h)))), rows), empty));
+        el('thead', {}, el('tr', {}, ...['Empresa', 'Código', 'NIF', 'Estado', 'Espaço ocupado', 'Criada', ''].map((h) => el('th', {}, h)))), rows), empty));
 
     async function load() {
-      const { ok, data } = await api('GET', '/api/admin/tenants');
+      const [{ ok, data }, st] = await Promise.all([api('GET', '/api/admin/tenants'), api('GET', '/api/admin/storage')]);
       if (!ok) return;
       const list = data.tenants;
+      const space = st.ok ? st.data : null;
+      const used = space ? space.tenants.reduce((a, x) => a + x.total, 0) + space.platformBytes : 0;
       stats.replaceChildren(
         el('div', { class: 'stat' }, el('span', {}, String(list.length)), el('small', {}, 'Empresas')),
         el('div', { class: 'stat' }, el('span', {}, String(list.filter((t) => t.status === 'active').length)), el('small', {}, 'Activas')),
-        el('div', { class: 'stat' }, el('span', {}, String(list.filter((t) => t.status === 'suspended').length)), el('small', {}, 'Suspensas')));
+        el('div', { class: 'stat' }, el('span', {}, String(list.filter((t) => t.status === 'suspended').length)), el('small', {}, 'Suspensas')),
+        space ? el('div', { class: 'stat' }, el('span', {}, fmtBytes(used)), el('small', {}, 'Dados das empresas')) : '',
+        space && space.disk ? el('div', { class: 'stat' + (space.disk.free < 5 * 1024 ** 3 ? ' warn' : '') }, el('span', {}, fmtBytes(space.disk.free)), el('small', {}, `Livre no disco (de ${fmtBytes(space.disk.total)})`)) : '',
+        space ? el('a', { class: 'stat', href: '#/copias' }, el('span', {}, fmtBytes(space.backupsBytes)), el('small', {}, `Cópias de segurança (${space.backups})`)) : '');
       empty.hidden = list.length > 0;
       rows.replaceChildren(...list.map((t) => el('tr', { class: 'clickable', onclick: () => { location.hash = `#/empresas/${t.id}`; } },
         el('td', {}, el('strong', {}, t.name), t.contact_email ? el('div', { class: 'sub' }, t.contact_email) : ''),
         el('td', { class: 'mono' }, t.slug),
         el('td', {}, t.nif || '—'),
         el('td', {}, el('span', { class: 'pill ' + t.status }, STATUS[t.status] || t.status)),
+        el('td', {}, spaceCell(space && space.tenants.find((x) => x.id === t.id))),
         el('td', {}, fmtDate(t.created_at)),
         el('td', { class: 'row-actions' }, el('a', { class: 'btn-xs', href: `#/empresas/${t.id}` }, 'Gerir ›')))));
     }
@@ -165,6 +180,167 @@
     load();
   }
 
+  // ---------- Cópias de segurança ----------
+  async function backupsView(query) {
+    const tRes = await api('GET', '/api/admin/tenants');
+    const tenants = tRes.ok ? tRes.data.tenants : [];
+    const jobBox = el('div');
+    const listBox = el('div');
+    const restoreBox = el('div');
+
+    // Criar
+    const scope = el('select', {}, el('option', { value: '' }, 'Todas as empresas + Super Admin + definições (cópia completa)'),
+      ...tenants.map((t) => el('option', { value: String(t.id) }, `Só a empresa: ${t.name} (${t.slug})`)));
+    if (query.get('empresa')) scope.value = query.get('empresa');
+    const pw1 = inp('password', '', { autocomplete: 'new-password', minlength: '10' });
+    const pw2 = inp('password', '', { autocomplete: 'new-password' });
+    const apw = inp('password', '', { autocomplete: 'current-password' });
+    const m1 = msgBox();
+    const go = el('button', { type: 'submit', class: 'btn-sm primary' }, '💾 Criar cópia');
+    const form = el('form', { class: 'panel', novalidate: '' }, el('h2', {}, 'Criar cópia de segurança'),
+      el('p', { class: 'muted' }, 'A cópia leva as bases de dados, os ficheiros carregados (documentos, recibos, faturas, fotos) e, na cópia completa, as contas do Super Admin e as definições (email, notificações). Fica cifrada com a password que escolher — sem ela ninguém a abre, nem nós.'),
+      el('div', { class: 'cols' }, field('O que copiar', scope), field('Password da cópia (mín. 10)', pw1, 'Guarde-a num sítio seguro: é precisa para restaurar.'), field('Repetir password da cópia', pw2), field('A sua password de Super Admin', apw)),
+      m1, el('div', { class: 'actions' }, go));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); m1.hidden = true;
+      if (pw1.value.length < 10) return say(m1, 'A password da cópia tem de ter pelo menos 10 caracteres.');
+      if (pw1.value !== pw2.value) return say(m1, 'As passwords da cópia não coincidem.');
+      go.disabled = true;
+      const r = await api('POST', '/api/admin/backups', { tenantId: scope.value || null, password: pw1.value, adminPassword: apw.value });
+      go.disabled = false;
+      if (!r.ok) return say(m1, r.data.message);
+      pw1.value = ''; pw2.value = ''; apw.value = '';
+      say(m1, 'A criar a cópia… pode continuar a usar o painel.', true);
+      poll();
+    });
+
+    // Carregar
+    const file = el('input', { type: 'file', accept: '.avcrew' });
+    const upMsg = el('small', { class: 'muted' }, '');
+    file.addEventListener('change', async () => {
+      const f = file.files[0]; if (!f) return;
+      if (!/\.avcrew$/i.test(f.name)) { upMsg.textContent = 'Escolha um ficheiro .avcrew.'; return; }
+      upMsg.textContent = 'A carregar… 0%';
+      const r = await AV.upload(`/api/admin/backups/upload?name=${encodeURIComponent(f.name)}`, f, (p) => { upMsg.textContent = `A carregar… ${p}%`; });
+      file.value = '';
+      upMsg.textContent = r.ok ? `✔ Carregado: ${r.data.name}` : r.data.message;
+      load();
+    });
+    const upPanel = el('section', { class: 'panel' }, el('h2', {}, 'Carregar uma cópia'),
+      el('p', { class: 'muted' }, 'Para trazer uma cópia de outra máquina (ou de um disco/PC), carregue aqui o ficheiro .avcrew e depois carregue em "Restaurar" na lista.'),
+      el('div', { class: 'actions' }, file, upMsg));
+
+    view.append(jobBox, form, upPanel, restoreBox, listBox, migrationHelp());
+
+    function jobCard(j) {
+      if (!j) return '';
+      const t = j.kind === 'backup' ? 'Cópia de segurança' : 'Restauro'; const fem = j.kind === 'backup';
+      if (j.status === 'running') return el('section', { class: 'panel job running' }, el('strong', {}, `⏳ ${t} a decorrer (${j.label})`), el('div', { class: 'sub' }, j.step));
+      if (j.status === 'error') return el('section', { class: 'panel job error' }, el('strong', {}, `✖ ${t} falhou`), el('div', {}, j.error));
+      const r = j.result || {};
+      return el('section', { class: 'panel job ok' }, el('strong', {}, `✔ ${t} ${fem ? 'concluída' : 'concluído'}${j.endedAt ? ' às ' + fmtTime(j.endedAt) : ''}`),
+        el('div', { class: 'sub' }, j.kind === 'backup' ? `${r.name} · ${r.companies} empresa(s)`
+          : `${(r.restored || []).map((x) => `${x.name} → ${x.to}`).join(', ')}${r.platform ? ' · contas do Super Admin e definições restauradas (entre de novo)' : ''}`));
+    }
+    let timer = null;
+    async function load() {
+      const { ok, data } = await api('GET', '/api/admin/backups');
+      if (!ok) { if (data.error === 'UNAUTHENTICATED') location.href = '/admin/login'; return; }
+      jobBox.replaceChildren(jobCard(data.job));
+      const rows = data.backups.map((b) => el('tr', {},
+        el('td', {}, el('strong', { class: 'mono' }, b.name), b.valid ? '' : el('div', { class: 'sub' }, '⚠ ficheiro inválido')),
+        el('td', {}, fmtDT(b.created || b.mtime)),
+        el('td', {}, b.kind === 'full' ? el('span', { class: 'pill active' }, 'Completa') : 'Empresa',
+          el('div', { class: 'sub' }, (b.companies || []).map((c) => c.name).join(', ').slice(0, 160))),
+        el('td', {}, fmtBytes(b.size)),
+        el('td', { class: 'row-actions' },
+          el('a', { class: 'btn-xs', href: `/api/admin/backups/${encodeURIComponent(b.name)}/download`, download: b.name }, '⬇ Descarregar'), ' ',
+          b.valid ? el('button', { class: 'btn-xs', onclick: () => restoreForm(b) }, '↺ Restaurar') : '', ' ',
+          el('button', { class: 'btn-xs danger', onclick: async () => {
+            if (!window.confirm(`Apagar a cópia ${b.name}? (Se já a descarregou, continua no seu computador.)`)) return;
+            const r = await api('DELETE', `/api/admin/backups/${encodeURIComponent(b.name)}`); toast(r.ok ? 'Cópia apagada' : r.data.message); load();
+          } }, 'Apagar'))));
+      listBox.replaceChildren(el('section', { class: 'panel' }, el('h2', {}, 'Cópias guardadas no servidor'),
+        rows.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'list' }, el('thead', {}, el('tr', {}, ...['Ficheiro', 'Data', 'Tipo', 'Tamanho', ''].map((h) => el('th', {}, h)))), el('tbody', {}, ...rows)))
+          : el('p', { class: 'muted' }, 'Ainda não há cópias. Crie a primeira acima.'),
+        el('p', { class: 'muted' }, 'As cópias ficam no volume avcrew-backups do servidor. Descarregue-as também para outro sítio (PC, disco externo, nuvem): se o disco do servidor avariar, perdem-se com ele.')));
+      clearTimeout(timer);
+      if (data.job && data.job.status === 'running') timer = setTimeout(load, 2000);
+    }
+    const poll = () => { clearTimeout(timer); timer = setTimeout(load, 600); };
+
+    async function restoreForm(b) {
+      const info = await api('GET', `/api/admin/backups/${encodeURIComponent(b.name)}/info`);
+      if (!info.ok) return toast(info.data.message);
+      const comps = info.data.companies;
+      const full = info.data.kind === 'full';
+      const scopeSel = el('select', {}, full ? el('option', { value: 'all' }, 'Tudo: todas as empresas + contas do Super Admin + definições') : '',
+        el('option', { value: 'company' }, 'Só uma empresa'));
+      const src = el('select', {}, ...comps.map((c) => el('option', { value: String(c.idx) }, `${c.name} (${c.slug})`)));
+      const tgt = el('select', {}, el('option', { value: 'replace' }, 'Substituir os dados de uma empresa que já existe'), el('option', { value: 'new' }, 'Criar como empresa nova'));
+      const tgtTenant = el('select', {}, ...tenants.map((t) => el('option', { value: String(t.id) }, `${t.name} (${t.slug})`)));
+      const pickSame = () => { const c = comps.find((x) => String(x.idx) === src.value); const t = c && tenants.find((x) => x.slug === c.slug); if (t) tgtTenant.value = String(t.id); };
+      const newSlug = inp('text', '', { maxlength: '40', autocapitalize: 'none', placeholder: 'ex.: somluz-teste' });
+      const newName = inp('text', '', { maxlength: '150' });
+      const pw = inp('password', '', { autocomplete: 'off' });
+      const apw = inp('password', '', { autocomplete: 'current-password' });
+      const conf = inp('text', '', { placeholder: 'RESTAURAR', autocapitalize: 'characters' });
+      const m = msgBox();
+      const boxCompany = el('div', { class: 'cols' }, field('Empresa da cópia', src), field('Para onde', tgt));
+      const boxReplace = el('div', { class: 'cols' }, field('Empresa a substituir', tgtTenant, 'TODOS os dados actuais desta empresa são substituídos pelos da cópia.'));
+      const boxNew = el('div', { class: 'cols' }, field('Código da nova empresa', newSlug), field('Nome da nova empresa', newName));
+      const warn = el('p', { class: 'msg error' });
+      const sync = () => {
+        const all = scopeSel.value === 'all';
+        boxCompany.hidden = all; boxReplace.hidden = all || tgt.value !== 'replace'; boxNew.hidden = all || tgt.value !== 'new';
+        warn.textContent = all
+          ? '⚠ As empresas da cópia com o mesmo código de uma empresa desta máquina são SUBSTITUÍDAS; as outras são criadas. As contas do Super Admin passam a ser as da cópia (vai ter de entrar de novo).'
+          : tgt.value === 'replace' ? '⚠ Os dados actuais da empresa escolhida são apagados e substituídos pelos da cópia. Quem lá estiver com sessão aberta terá de entrar de novo.'
+            : 'A cópia é restaurada numa empresa nova (útil para testar a cópia sem mexer em nada).';
+      };
+      for (const x of [scopeSel, tgt]) x.addEventListener('change', sync);
+      src.addEventListener('change', () => { pickSame(); if (!newName.value) newName.value = `${(comps.find((c) => String(c.idx) === src.value) || {}).name || ''} (cópia)`; });
+      pickSame(); newName.value = `${(comps[0] || {}).name || ''} (cópia)`; if (!tenants.length) tgt.value = 'new';
+      sync();
+      const go = el('button', { type: 'submit', class: 'btn-sm danger' }, '↺ Restaurar');
+      const f = el('form', { class: 'panel restore-form', novalidate: '' }, el('h2', {}, `Restaurar ${b.name}`),
+        el('p', { class: 'muted' }, `Cópia de ${fmtDT(info.data.created)} · ${comps.length} empresa(s)`),
+        field('O que restaurar', scopeSel), boxCompany, boxReplace, boxNew, warn,
+        el('div', { class: 'cols' }, field('Password da cópia', pw), field('A sua password de Super Admin', apw), field('Escreva RESTAURAR para confirmar', conf)),
+        m, el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn-sm', onclick: () => restoreBox.replaceChildren() }, 'Cancelar'), go));
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault(); m.hidden = true;
+        if (conf.value.trim().toUpperCase() !== 'RESTAURAR') return say(m, 'Escreva RESTAURAR para confirmar.');
+        go.disabled = true;
+        const r = await api('POST', `/api/admin/backups/${encodeURIComponent(b.name)}/restore`, {
+          scope: scopeSel.value, source: src.value, target: tgt.value, targetTenantId: tgtTenant.value, newSlug: newSlug.value, newName: newName.value,
+          password: pw.value, adminPassword: apw.value, confirm: 'RESTAURAR' });
+        go.disabled = false;
+        if (!r.ok) return say(m, r.data.message);
+        restoreBox.replaceChildren();
+        toast('Restauro iniciado');
+        window.scrollTo(0, 0); poll();
+      });
+      restoreBox.replaceChildren(f);
+      f.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function migrationHelp() {
+      const steps = [
+        'Nesta máquina: crie uma "cópia completa" (todas as empresas) com uma password forte e carregue em ⬇ Descarregar. Guarde o ficheiro .avcrew no seu PC.',
+        'Na máquina nova: instale a stack AVCREW no Portainer a partir do GitHub (como fez nesta). Pode usar segredos novos no .env — a cópia não depende deles.',
+        'Entre no painel Super Admin da máquina nova com o Super Admin inicial, vá a "Cópias de segurança" › "Carregar uma cópia" e escolha o ficheiro .avcrew.',
+        'Na lista, carregue em ↺ Restaurar › "Tudo", indique a password da cópia e a sua password, e escreva RESTAURAR.',
+        'No fim, entre de novo com a sua conta de Super Admin antiga. As empresas, contas, eventos, horas, faturas, documentos e fotos ficam iguais; cada pessoa só tem de entrar de novo uma vez.',
+        'Se o endereço mudar (outro IP/domínio), as pessoas têm de voltar a activar as notificações no telemóvel e a instalar a app (ficam ligadas ao endereço). Actualize BASE_DOMAIN/PUBLIC_URL.',
+        'Teste primeiro: restaure uma empresa como "empresa nova" (ex.: código teste) e confirme que está tudo lá; depois apague essa empresa de teste.',
+      ];
+      return el('section', { class: 'panel' }, el('h2', {}, 'Como mudar para outra máquina sem perder nada'),
+        el('ol', { class: 'steps' }, ...steps.map((x) => el('li', {}, x))));
+    }
+    load();
+  }
+
   // ---------- Uma empresa ----------
   async function companyView(id) {
     const { ok, data } = await api('GET', '/api/admin/tenants');
@@ -176,8 +352,13 @@
         el('div', { class: 'sub' }, `Código ${t.slug} · ${t.db_name} · criada ${fmtDate(t.created_at)}`)),
       el('div', { class: 'row-actions' },
         el('span', { class: 'pill ' + t.status }, STATUS[t.status] || t.status), ' ',
-        el('a', { class: 'btn-xs', href: `#/registos?empresa=${t.id}` }, 'Ver registos')));
+        el('a', { class: 'btn-xs', href: `#/registos?empresa=${t.id}` }, 'Ver registos'), ' ',
+        el('a', { class: 'btn-xs', href: `#/copias?empresa=${t.id}` }, '💾 Cópia de segurança')));
     view.append(head);
+    api('GET', '/api/admin/storage').then((st) => {
+      const x = st.ok && st.data.tenants.find((y) => y.id === id);
+      if (x) head.firstChild.append(el('div', { class: 'sub' }, 'Espaço ocupado: ', spaceCell(x)));
+    });
 
     // Dados da empresa
     const f = { name: inp('text', t.name, { maxlength: '150' }), nif: inp('text', t.nif, { maxlength: '20' }), email: inp('email', t.contact_email, { maxlength: '190' }) };

@@ -440,4 +440,84 @@ router.put('/me', requirePlatformAdmin, ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// =====================================================================
+//  Cópias de segurança e espaço ocupado
+// =====================================================================
+const BK = require('../backup');
+router.use('/backups', requirePlatformAdmin);
+router.use('/storage', requirePlatformAdmin);
+
+// Acções sensíveis pedem de novo a password do Super Admin
+async function confirmAdmin(req, res) {
+  const [[row]] = await pool.execute('SELECT password_hash FROM platform_admins WHERE id = ?', [req.admin.id]);
+  if (!row || !(await verifyPassword(row.password_hash, String((req.body || {}).adminPassword || '')))) {
+    await adminAudit(req)('BACKUP_DENIED', { username: req.admin.username });
+    res.status(400).json({ error: 'BAD_PASSWORD', message: 'A sua password de Super Admin está incorrecta.' });
+    return false;
+  }
+  return true;
+}
+const bkErr = (res, err) => res.status(err.status || 400).json({ error: 'BACKUP', message: err.userMessage || err.message });
+
+router.get('/storage', ah(async (req, res) => { res.json(await BK.storage()); }));
+
+router.get('/backups', ah(async (req, res) => {
+  res.json({ backups: await BK.listBackups(), job: BK.jobState() });
+}));
+
+router.post('/backups', ah(async (req, res) => {
+  if (!(await confirmAdmin(req, res))) return;
+  const b = req.body || {};
+  const tenantId = b.tenantId ? parseInt(b.tenantId, 10) : null;
+  try {
+    const job = BK.createBackup({ tenantId, password: b.password, adminId: req.admin.id });
+    await adminAudit(req)('BACKUP_STARTED', { username: req.admin.username, tenantId, details: { scope: tenantId ? 'empresa' : 'todas' } });
+    res.status(202).json({ ok: true, job });
+  } catch (err) { bkErr(res, err); }
+}));
+
+router.post('/backups/upload', ah(async (req, res) => {
+  try {
+    const r = await BK.receiveUpload(req, String(req.query.name || ''));
+    await adminAudit(req)('BACKUP_UPLOADED', { username: req.admin.username, details: { name: r.name, size: r.size } });
+    res.status(201).json({ ok: true, ...r });
+  } catch (err) { bkErr(res, err); }
+}));
+
+router.get('/backups/:name/download', ah(async (req, res) => {
+  let file;
+  try { file = BK.backupPath(req.params.name); } catch (err) { return bkErr(res, err); }
+  if (!require('fs').existsSync(file)) return res.status(404).json({ error: 'NOT_FOUND', message: 'Cópia não encontrada.' });
+  await adminAudit(req)('BACKUP_DOWNLOADED', { username: req.admin.username, details: { name: req.params.name } });
+  res.set('Cache-Control', 'no-store');
+  res.download(file, req.params.name);
+}));
+
+router.get('/backups/:name/info', ah(async (req, res) => {
+  let file;
+  try { file = BK.backupPath(req.params.name); } catch (err) { return bkErr(res, err); }
+  const h = await BK.readHeader(file);
+  if (!h) return res.status(404).json({ error: 'NOT_FOUND', message: 'Cópia inválida.' });
+  res.json({ kind: h.kind, created: h.created, companies: h.companies.map((c, i) => ({ idx: i + 1, ...c })) });
+}));
+
+router.delete('/backups/:name', ah(async (req, res) => {
+  try { await BK.removeBackup(req.params.name); } catch (err) { return bkErr(res, err); }
+  await adminAudit(req)('BACKUP_DELETED', { username: req.admin.username, details: { name: req.params.name } });
+  res.json({ ok: true });
+}));
+
+router.post('/backups/:name/restore', ah(async (req, res) => {
+  if (!(await confirmAdmin(req, res))) return;
+  const b = req.body || {};
+  if (b.confirm !== 'RESTAURAR') return res.status(400).json({ error: 'CONFIRM', message: 'Escreva RESTAURAR para confirmar.' });
+  try {
+    const job = BK.restoreBackup({ name: req.params.name, password: String(b.password || ''), adminId: req.admin.id,
+      scope: b.scope === 'all' ? 'all' : 'company', source: b.source, target: b.target === 'new' ? 'new' : 'replace',
+      targetTenantId: b.targetTenantId, newSlug: b.newSlug, newName: b.newName });
+    await adminAudit(req)('BACKUP_RESTORE_STARTED', { username: req.admin.username, details: { name: req.params.name, scope: b.scope, target: b.target, targetTenantId: b.targetTenantId, newSlug: b.newSlug } });
+    res.status(202).json({ ok: true, job });
+  } catch (err) { bkErr(res, err); }
+}));
+
 module.exports = router;

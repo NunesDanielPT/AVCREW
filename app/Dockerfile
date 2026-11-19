@@ -10,7 +10,7 @@ COPY src ./src
 COPY public ./public
 
 # Pasta dos ficheiros carregados (montada num volume; pertence ao utilizador da app)
-RUN mkdir -p /data/files && chown node:node /data/files
+RUN mkdir -p /data/files /data/backups && chown node:node /data/files /data/backups
 
 # Corre como utilizador sem privilégios
 USER node

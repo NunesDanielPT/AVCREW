@@ -19,6 +19,7 @@ function validEndpoint(ep) {
 
 // ---------- Chaves VAPID da plataforma (geradas uma vez, privada cifrada) ----------
 let VAPID = null;
+const resetVapid = () => { VAPID = null; };
 async function vapid() {
   if (VAPID) return VAPID;
   let s = await P.getSetting('vapid', null);
@@ -119,4 +120,4 @@ async function sendToUsers(tpool, userIds, data, opts = {}) {
   return sent;
 }
 
-module.exports = { vapid, send, sendToUsers, validEndpoint, encryptPayload, b64u, unb64u };
+module.exports = { resetVapid, vapid, send, sendToUsers, validEndpoint, encryptPayload, b64u, unb64u };

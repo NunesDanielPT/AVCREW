@@ -184,7 +184,31 @@ async function deleteTenant(t) {
     [`deleted-${t.id}-${t.slug}`.slice(0, 80), t.id]);
 }
 
+// Cria uma empresa "vazia" (base + utilizador MySQL), sem tabelas — usada ao restaurar uma cópia de segurança
+async function createTenantShell({ name, slug, nif, contactEmail }, createdBy) {
+  const [res] = await pool.execute(
+    "INSERT INTO tenants (slug, name, nif, contact_email, status, created_by) VALUES (?, ?, ?, ?, 'provisioning', ?)",
+    [slug, name, nif || null, contactEmail || null, createdBy || null]);
+  const id = res.insertId;
+  const dbName = ident(`avcrew_emp_${String(id).padStart(4, '0')}`);
+  const dbUser = ident(`avc_emp_${id}`);
+  const dbPass = crypto.randomBytes(24).toString('hex');
+  try {
+    await provPool.query(`CREATE DATABASE \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+    await provPool.query(`CREATE USER '${dbUser}'@'%' IDENTIFIED BY '${dbPass}'`);
+    const enc = encrypt(dbPass);
+    await pool.execute('UPDATE tenants SET db_name = ?, db_user = ?, db_password_enc = ? WHERE id = ?', [dbName, dbUser, enc, id]);
+    return { id, slug, name, db_name: dbName, db_user: dbUser, db_password_enc: enc };
+  } catch (err) {
+    await provPool.query(`DROP DATABASE IF EXISTS \`${dbName}\``).catch(() => {});
+    await provPool.query(`DROP USER IF EXISTS '${dbUser}'@'%'`).catch(() => {});
+    await pool.execute('DELETE FROM tenants WHERE id = ?', [id]).catch(() => {});
+    throw err;
+  }
+}
+
 module.exports = {
   normalizeSlug, validateSlug, getTenantBySlug, getTenantById, listTenants, getTenantPool,
   migrateAllTenants, createTenant, setTenantStatus, exportTenant, deleteTenant,
+  createTenantShell, migrateTenant, applyGrants, closeTenantPool, ident,
 };
