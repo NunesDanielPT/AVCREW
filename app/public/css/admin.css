@@ -57,8 +57,8 @@ table.list { width: 100%; border-collapse: collapse; font-size: 14px; }
 
 /* ---------- Separadores e novas secções ---------- */
 .topbar { gap: 16px; }
-.admin-tabs { display: flex; gap: 4px; flex: 1; justify-content: center; flex-wrap: wrap; }
-.admin-tabs a { padding: 8px 14px; border-radius: 9px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; }
+.admin-tabs { display: flex; gap: 2px; flex: 1; justify-content: safe center; flex-wrap: nowrap; overflow-x: auto; min-width: 0; scrollbar-width: none; }
+.admin-tabs a { padding: 8px 11px; white-space: nowrap; border-radius: 9px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 13.5px; }
 .admin-tabs a:hover { color: var(--text); background: var(--panel-2); }
 .admin-tabs a.active { color: var(--accent); background: rgba(255, 77, 46, .12); }
 .panel + .panel, .stats + .panel { margin-top: 16px; }

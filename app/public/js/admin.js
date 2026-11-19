@@ -40,6 +40,7 @@
     view.replaceChildren();
     if (tab === 'registos') return logsView(query);
     if (tab === 'copias') return backupsView(query);
+    if (tab === 'demo') return demoView();
     if (tab === 'email') return settingsView();
     if (tab === 'conta') return accountView();
     if (tab === 'ajuda') return helpView();
@@ -177,6 +178,77 @@
       formBox.replaceChildren(form);
       f.name.focus();
     });
+    load();
+  }
+
+  // ---------- Demo pública ----------
+  async function demoView() {
+    const tRes = await api('GET', '/api/admin/tenants');
+    const tenants = tRes.ok ? tRes.data.tenants : [];
+    const box = el('div'); view.append(box);
+    let timer = null;
+    async function load() {
+      const { ok, data } = await api('GET', '/api/admin/demo');
+      if (!ok) { box.replaceChildren(el('section', { class: 'panel' }, data.message || 'Erro')); return; }
+      const c = data.config;
+      const tSel = el('select', {}, el('option', { value: '' }, '— escolha a empresa de demonstração —'), ...tenants.map((t) => el('option', { value: String(t.id) }, `${t.name} (${t.slug})`)));
+      tSel.value = c.tenantId ? String(c.tenantId) : '';
+      const en = inp('checkbox', c.enabled);
+      const idle = inp('number', c.idleMin || 20, { min: '5', max: '240' });
+      const accSel = {};
+      const accRows = data.roles.map((r) => {
+        const sel = el('select', {}, el('option', { value: '' }, '— não mostrar —'), ...data.users.map((u) => el('option', { value: String(u.id) }, `${u.full_name} · ${u.username} (${u.role_name})`)));
+        sel.value = c.accounts && c.accounts[r.key] ? String(c.accounts[r.key]) : '';
+        accSel[r.key] = sel;
+        return field(`${r.label}`, sel, r.desc);
+      });
+      const m = msgBox();
+      const save = el('button', { type: 'submit', class: 'btn-sm primary' }, 'Guardar');
+      const form = el('form', { class: 'panel', novalidate: '' }, el('h2', {}, 'Demo pública no site'),
+        el('p', { class: 'muted' }, 'Os visitantes do site entram numa empresa de demonstração com um clique (sem password), escolhendo o papel. Podem mexer em tudo; quando deixa de haver actividade, a empresa volta sozinha ao "modelo" guardado abaixo (e todas as noites, às 4h). As datas andam para a frente para o calendário ter sempre eventos actuais. Na demo não se enviam emails nem se mudam passwords, contas ou definições.'),
+        el('div', { class: 'cols' }, field('Empresa da demo', tSel, 'Use uma empresa só para isto (ex.: código demo) — nunca uma empresa real.'), field('Repor depois de quantos minutos sem actividade', idle)),
+        el('h4', {}, 'Contas que aparecem no site (uma por papel)'),
+        c.tenantId ? el('div', { class: 'cols' }, ...accRows) : el('p', { class: 'muted' }, 'Escolha a empresa e carregue em Guardar para poder escolher as contas.'),
+        el('label', { class: 'check' }, en, ' Demo ligada (aparece no site)'),
+        m, el('div', { class: 'actions' }, save));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const accounts = {}; for (const [k, s2] of Object.entries(accSel)) if (s2.value && String(tSel.value) === String(c.tenantId)) accounts[k] = s2.value;
+        const r = await api('PUT', '/api/admin/demo', { tenantId: tSel.value || null, enabled: en.checked, idleMin: idle.value, accounts });
+        if (!r.ok) return say(m, r.data.message);
+        toast(r.data.enabled ? 'Demo ligada' : 'Guardado (demo desligada)'); load();
+      });
+      const job = data.job;
+      const st = data.state;
+      const modelPanel = el('section', { class: 'panel' }, el('h2', {}, 'Modelo da demo'),
+        data.model.exists
+          ? el('p', {}, `✔ Modelo guardado em ${fmtDT(data.model.created)} (${fmtBytes(data.model.size)}). É este o estado a que a demo volta.`)
+          : el('p', { class: 'msg error' }, 'Ainda não há modelo. Prepare a empresa da demo (ex.: "Dados de demonstração" na ficha da empresa, fotos, documentos…) e carregue em "Guardar estado actual como modelo".'),
+        el('p', { class: 'muted' }, `Última reposição: ${st.lastReset ? fmtDT(st.lastReset) : '—'} · Última actividade de visitantes: ${st.lastActivity ? fmtDT(st.lastActivity) : '—'}${st.dirty ? ' · há alterações por repor' : ''}`),
+        job ? el('p', { class: 'sub' }, job.status === 'running' ? `⏳ ${job.step}` : job.status === 'error' ? `✖ ${job.error}` : '✔ Concluído') : '',
+        el('div', { class: 'actions' },
+          el('button', { class: 'btn-sm', disabled: !c.tenantId || undefined, onclick: async () => {
+            if (!window.confirm('Guardar o estado ACTUAL da empresa da demo como modelo? A partir de agora a demo volta sempre a este estado.')) return;
+            const r = await api('POST', '/api/admin/demo/model'); toast(r.ok ? 'A guardar o modelo…' : r.data.message); poll();
+          } }, '💾 Guardar estado actual como modelo'),
+          el('button', { class: 'btn-sm', disabled: !data.model.exists || undefined, onclick: async () => {
+            if (!window.confirm('Repor a demo agora? Quem estiver na demo tem de entrar de novo.')) return;
+            const r = await api('POST', '/api/admin/demo/reset'); toast(r.ok ? 'A repor a demo…' : r.data.message); poll();
+          } }, '↺ Repor agora')));
+      const tips = el('section', { class: 'panel' }, el('h2', {}, 'Como preparar a demo'),
+        el('ol', { class: 'steps' }, ...[
+          'Em Empresas, crie uma empresa só para a demo (ex.: nome "Demo AVCREW", código demo).',
+          'Na ficha da empresa use "Dados de demonstração" e/ou crie à mão eventos, pessoas, fotos, faturas — tudo inventado.',
+          'Crie uma conta por papel (Admin, Header, Financeiro, Funcionário, Freelancer) ligadas a pessoas da demo.',
+          'Aqui: escolha a empresa, guarde, escolha as contas de cada papel, ligue a demo e guarde.',
+          'Carregue em "Guardar estado actual como modelo". O site passa a mostrar os botões "Experimentar como…".',
+          'Sempre que quiser mudar o que os visitantes vêem: entre na demo, altere, e volte a guardar o modelo.',
+        ].map((x) => el('li', {}, x))));
+      box.replaceChildren(form, modelPanel, tips);
+      clearTimeout(timer);
+      if (data.job && data.job.status === 'running') timer = setTimeout(load, 2000);
+    }
+    const poll = () => { clearTimeout(timer); timer = setTimeout(load, 800); };
     load();
   }
 
@@ -399,7 +471,7 @@
       const um = msgBox();
       const form = el('form', { class: 'card-form', novalidate: '' }, el('h3', {}, 'Nova conta nesta empresa'),
         el('div', { class: 'cols' }, field('Ligar a uma pessoa (opcional)', uf.person), field('Nome', uf.name), field('Utilizador', uf.user), field('Email', uf.email), field('Perfil', uf.role)),
-        el('label', { class: 'check' }, uf.send, ' Enviar os dados de acesso por email', o.data.smtpEnabled ? '' : el('small', { class: 'hint' }, ' (configure o email em Email & definições)')),
+        el('label', { class: 'check' }, uf.send, ' Enviar os dados de acesso por email', o.data.smtpEnabled ? '' : el('small', { class: 'hint' }, ' (configure o email em Definições)')),
         um,
         el('div', { class: 'actions' }, el('button', { type: 'submit', class: 'btn-sm primary' }, 'Criar conta'), el('button', { type: 'button', class: 'btn-sm', onclick: () => credBox.replaceChildren() }, 'Cancelar')));
       form.addEventListener('submit', async (e) => {
@@ -593,7 +665,7 @@
       const url = state.source === 'platform' ? `/api/admin/logs?${qs}` : `/api/admin/tenants/${state.source}/logs?${qs}`;
       const { ok, data } = await api('GET', url);
       if (!ok) { tbody.replaceChildren(el('tr', {}, el('td', { colspan: '5' }, data.message || 'Erro'))); return; }
-      info.textContent = `Os registos são guardados durante ${data.retentionDays} dia${data.retentionDays === 1 ? '' : 's'}; os mais antigos são apagados automaticamente, dia a dia. Pode mudar em “Email & definições”.`;
+      info.textContent = `Os registos são guardados durante ${data.retentionDays} dia${data.retentionDays === 1 ? '' : 's'}; os mais antigos são apagados automaticamente, dia a dia. Pode mudar em “Definições”.`;
       const all = el('button', { class: 'day' + (state.day ? '' : ' active') }, 'Todos os dias');
       all.addEventListener('click', () => { state.day = ''; state.page = 1; load(); });
       days.replaceChildren(all, ...data.days.map((d) => {

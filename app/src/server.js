@@ -129,6 +129,7 @@ app.get('/api/me', requireTenantAuth, async (req, res) => {
     personType: person ? person.type : null,
     personId: person ? person.id : null,
     finance: !!u.finance,
+    demo: !!req.isDemo,
     logo: lv ? `/api/brand/logo?v=${lv}` : null,
     id: u.id, username: u.username, fullName: u.full_name, email: u.email,
     role: { code: u.role_code, name: u.role_name, level: u.role_level },
@@ -232,6 +233,7 @@ app.use((err, req, res, next) => {
   startPurgeScheduler();
   await webpush.vapid().catch((e) => console.error('[avcrew] Chaves de notificações:', e.message));
   startClockTicker();
+  require('./demo').startScheduler();
   app.listen(cfg.port, '0.0.0.0', () =>
     console.log(`[avcrew] A correr na porta ${cfg.port}${cfg.baseDomain ? ` · domínio base ${cfg.baseDomain}` : ''}`));
 })().catch((err) => {

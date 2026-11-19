@@ -38,6 +38,7 @@ async function notifyUsers(ctx, userIds, n, exceptUserId) {
 
 async function sendEmails(ctx, userIds, n) {
   if (!(await mailer.enabled())) return;
+  if (ctx.tenant && await require('./demo').isDemoTenant(ctx.tenant.id)) return; // a demo nunca envia emails
   const [users] = await ctx.tpool.query(
     `SELECT u.id, u.email,
             (SELECT v FROM user_prefs p WHERE p.user_id = u.id AND p.k = 'notify_email') AS pref
@@ -68,6 +69,7 @@ async function sendEmails(ctx, userIds, n) {
 // Email directo a um endereço (ex.: "a sua fatura foi paga"), com o logótipo e o rodapé AVCREW.
 // Não depende das preferências de notificação: é uma comunicação enviada de propósito por um responsável.
 async function sendDirectEmail(ctx, to, n) {
+  if (ctx.tenant && await require('./demo').isDemoTenant(ctx.tenant.id)) { const e = new Error('Na demo não são enviados emails.'); e.code = 'DEMO'; throw e; }
   if (!(await mailer.enabled())) { const e = new Error('SMTP não configurado'); e.code = 'SMTP_DISABLED'; throw e; }
   const [tpl, logo, info] = await Promise.all([
     getWelcomeTemplate(ctx.tpool).catch(() => ({})),

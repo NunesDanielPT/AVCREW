@@ -225,7 +225,7 @@ async function dumpTenant(c, tar, t, idx) {
   return { tables: tables.length, files: nFiles, fileBytes: bytes };
 }
 
-function createBackup({ tenantId, password, adminId }) {
+function createBackup({ tenantId, password, adminId, fileName }) {
   checkPassword(password);
   ensureRoot();
   const label = tenantId ? `empresa #${tenantId}` : 'todas as empresas';
@@ -277,7 +277,7 @@ function createBackup({ tenantId, password, adminId }) {
       await cipherDone;
       out.end(cipher.getAuthTag());
       await once(out, 'finish');
-      const name = `avcrew_${tenantId ? tenants[0].slug : 'completa'}_${stamp()}.avcrew`;
+      const name = fileName || `avcrew_${tenantId ? tenants[0].slug : 'completa'}_${stamp()}.avcrew`;
       await fsp.rename(tmp, path.join(ROOT, safeName(name)));
       step('Concluído');
       return { name, companies: tenants.length };
@@ -307,7 +307,7 @@ async function listBackups() {
   ensureRoot();
   const out = [];
   for (const f of await fsp.readdir(ROOT)) {
-    if (!NAME_RE.test(f)) continue;
+    if (!NAME_RE.test(f) || f === 'demo-modelo.avcrew') continue; // o modelo da demo gere-se em "Demo pública"
     const full = path.join(ROOT, f);
     const st = await fsp.stat(full);
     const h = await readHeader(full);
@@ -373,7 +373,17 @@ function safeDDL(sql, table) {
   return sql;
 }
 
-async function insertRows(c, db, table, file) {
+// Desloca datas (AAAA-MM-DD ou AAAA-MM-DD HH:MM:SS) N dias — usado na demo para o calendário ficar sempre actual
+const DATE_V = /^(\d{4}-\d{2}-\d{2})( \d{2}:\d{2}:\d{2}(?:\.\d+)?)?$/;
+function shiftValue(v, days) {
+  if (!days || typeof v !== 'string') return v;
+  const m = DATE_V.exec(v); if (!m || m[1] === '0000-00-00') return v;
+  const d = new Date(m[1] + 'T12:00:00Z'); if (Number.isNaN(d.getTime())) return v;
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10) + (m[2] || '');
+}
+
+async function insertRows(c, db, table, file, shiftDays = 0) {
   if (!fs.existsSync(file)) return 0;
   const lines = (await fsp.readFile(file, 'utf8')).split('\n').filter(Boolean);
   if (!lines.length) return 0;
@@ -386,7 +396,7 @@ async function insertRows(c, db, table, file) {
   for (const line of lines) {
     const o = JSON.parse(line);
     if (!cols) cols = Object.keys(o);
-    batch.push(cols.map((k) => decVal(o[k] === undefined ? null : o[k])));
+    batch.push(cols.map((k) => shiftValue(decVal(o[k] === undefined ? null : o[k]), shiftDays)));
     if (batch.length >= 300) await flush();
   }
   await flush();
@@ -394,7 +404,7 @@ async function insertRows(c, db, table, file) {
 }
 
 // Substitui TODO o conteúdo da base "target" pelo da empresa idx da cópia
-async function loadTenant(c, dir, idx, target) {
+async function loadTenant(c, dir, idx, target, shiftDays = 0) {
   const db = ident(target.db_name);
   const base = path.join(dir, 't', String(idx));
   const schemaDir = path.join(base, 'schema');
@@ -405,7 +415,7 @@ async function loadTenant(c, dir, idx, target) {
     await c.query(`USE \`${db}\``);
     const tables = (await fsp.readdir(schemaDir)).filter((f) => f.endsWith('.sql')).map((f) => ident(f.slice(0, -4)));
     for (const table of tables) await c.query(safeDDL(await fsp.readFile(path.join(schemaDir, `${table}.sql`), 'utf8'), table));
-    for (const table of tables) await insertRows(c, db, table, path.join(base, 'data', `${table}.jsonl`));
+    for (const table of tables) await insertRows(c, db, table, path.join(base, 'data', `${table}.jsonl`), table === 'schema_migrations' ? 0 : shiftDays);
   } finally {
     await c.query('SET FOREIGN_KEY_CHECKS = 1').catch(() => {});
   }
@@ -434,9 +444,9 @@ async function loadTenant(c, dir, idx, target) {
  *   target: 'replace' | 'new', targetTenantId, newSlug, newName }
  */
 function restoreBackup(opts) {
-  const file = backupPath(opts.name);
+  const file = opts.file || backupPath(opts.name);
   if (!fs.existsSync(file)) throw Object.assign(new Error('Cópia não encontrada.'), { status: 404 });
-  return startJob('restore', opts.name, async () => {
+  return startJob(opts.jobKind || 'restore', opts.label || opts.name, async () => {
     const dir = path.join(ROOT, `.restore-${crypto.randomUUID()}`);
     await fsp.mkdir(dir, { mode: 0o700 });
     const c = await connect();
@@ -449,7 +459,7 @@ function restoreBackup(opts) {
         const prevStatus = target.status === 'suspended' ? 'suspended' : (src.status === 'suspended' ? 'suspended' : 'active');
         await pool.execute("UPDATE tenants SET status = 'suspended' WHERE id = ?", [target.id]);
         await destroySessions({ type: 'tenant', tenantId: target.id }).catch(() => {});
-        await loadTenant(c, dir, src.idx, target);
+        await loadTenant(c, dir, src.idx, target, opts.shiftDays ? opts.shiftDays(manifest) : 0);
         await pool.execute('UPDATE tenants SET status = ?, suspended_at = ? WHERE id = ?', [prevStatus, prevStatus === 'suspended' ? new Date() : null, target.id]);
         done.push({ from: src.slug, to: target.slug, name: src.name });
       };
@@ -547,4 +557,4 @@ async function storage() {
 }
 
 module.exports = { createBackup, restoreBackup, listBackups, removeBackup, backupPath, receiveUpload, jobState, storage, readHeader,
-  _test: { TarWriter, tarExtract, encVal, decVal, safeDDL, deriveKeys, settingIn, settingOut } };
+  DEMO_FILE: 'demo-modelo.avcrew', _test: { shiftValue, TarWriter, tarExtract, encVal, decVal, safeDDL, deriveKeys, settingIn, settingOut } };

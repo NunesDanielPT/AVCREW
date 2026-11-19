@@ -75,6 +75,41 @@ async function sessionKeepPref(db, userId) {
   } catch { return DEFAULT_KEEP; }
 }
 
+// ---------- Demo pública: entrar com 1 clique, por papel ----------
+const demoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+  message: { error: 'TOO_MANY_REQUESTS', message: 'Demasiados acessos à demo. Tente daqui a pouco.' },
+});
+router.get('/demo', async (req, res, next) => {
+  try {
+    const D = require('../demo');
+    const c = await D.getConfig();
+    const on = !!(c.enabled && c.tenantId && D.modelInfo().exists);
+    res.json({ enabled: on, idleMin: c.idleMin || 20, roles: on ? D.ROLES.filter((r) => c.accounts && c.accounts[r.key]) : [] });
+  } catch (err) { next(err); }
+});
+router.post('/demo', demoLimiter, async (req, res, next) => {
+  try {
+    const D = require('../demo');
+    const c = await D.getConfig();
+    const role = D.ROLES.find((r) => r.key === (req.body || {}).role);
+    const uid = role && c.accounts ? Number(c.accounts[role.key]) : 0;
+    if (!c.enabled || !c.tenantId || !uid) return res.status(404).json({ error: 'DEMO_OFF', message: 'A demo não está disponível de momento.' });
+    const { getTenantById } = require('../tenants');
+    const tenant = await getTenantById(Number(c.tenantId));
+    if (!tenant || tenant.status !== 'active') return res.status(503).json({ error: 'DEMO_BUSY', message: 'A demo está a ser reposta. Tente daqui a 1 minuto.' });
+    if (req.hostTenantSlug && req.hostTenantSlug !== tenant.slug) return res.status(400).json({ error: 'DEMO_HOST', message: 'Abra a demo a partir do site principal.' });
+    const tpool = getTenantPool(tenant);
+    const [[u]] = await tpool.execute('SELECT id, username, is_active FROM users WHERE id = ?', [uid]);
+    if (!u || !u.is_active) return res.status(404).json({ error: 'DEMO_OFF', message: 'Esta conta da demo não está disponível.' });
+    await tpool.execute('UPDATE users SET must_change_password = 0 WHERE id = ?', [u.id]);
+    await tenantAudit(tpool, req, 'DEMO_LOGIN', { userId: u.id, username: u.username, details: { role: role.key } });
+    const csrfToken = await startSession(req, { type: 'tenant', tenantId: tenant.id, userId: u.id, demo: true });
+    req.session.keepMin = 120; req.session.cookie.maxAge = 120 * 60000; // 2 h sem uso
+    res.json({ ok: true, csrfToken });
+  } catch (err) { next(err); }
+});
+
 router.post('/logout', requireTenantAuth, async (req, res) => {
   await tenantAudit(req.tpool, req, 'LOGOUT', { userId: req.user.id, username: req.user.username });
   req.session.destroy(() => {

@@ -249,7 +249,7 @@ window.AV_HELP = (() => {
       'Na empresa, "Ver registos" filtra só essa empresa.',
     ] },
     { icon: '✉', title: 'Email da plataforma', steps: [
-      '"Email & definições": servidor SMTP, utilizador, password (guardada cifrada) e remetente.',
+      '"Definições": servidor SMTP, utilizador, password (guardada cifrada) e remetente.',
       'Use "Enviar teste" para confirmar. Sem email não há envio de acessos, notificações por email nem código de alteração de password.',
     ] },
     { icon: '⏸', title: 'Suspender, exportar ou apagar uma empresa', steps: [

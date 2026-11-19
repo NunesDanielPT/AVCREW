@@ -520,4 +520,60 @@ router.post('/backups/:name/restore', ah(async (req, res) => {
   } catch (err) { bkErr(res, err); }
 }));
 
+// =====================================================================
+//  Demo pública (empresa de demonstração para visitantes do site)
+// =====================================================================
+const DEMO = require('../demo');
+router.use('/demo', requirePlatformAdmin);
+
+router.get('/demo', ah(async (req, res) => {
+  const c = await DEMO.getConfig();
+  let users = [];
+  if (c.tenantId) {
+    const t = await T.getTenantById(Number(c.tenantId));
+    if (t && t.status !== 'deleted') {
+      const [rows] = await T.getTenantPool(t).query(
+        'SELECT u.id, u.username, u.full_name, r.name AS role_name, r.code AS role_code FROM users u JOIN roles r ON r.id = u.role_id WHERE u.is_active = 1 ORDER BY r.level DESC, u.full_name');
+      users = rows;
+    }
+  }
+  const m = DEMO.modelInfo();
+  let modelCreated = null;
+  if (m.exists) { const h = await BK.readHeader(m.file); modelCreated = h && h.created; }
+  res.json({ config: c, roles: DEMO.ROLES, users, model: { exists: m.exists, size: m.size || 0, created: modelCreated }, state: DEMO.publicState(), job: BK.jobState() });
+}));
+
+router.put('/demo', ah(async (req, res) => {
+  const b = req.body || {};
+  const tenantId = b.tenantId ? parseInt(b.tenantId, 10) : null;
+  if (tenantId) {
+    const t = await T.getTenantById(tenantId);
+    if (!t || t.status === 'deleted') return res.status(400).json({ error: 'VALIDATION', message: 'Empresa inválida.' });
+  }
+  const accounts = {};
+  for (const r of DEMO.ROLES) { const v = parseInt((b.accounts || {})[r.key], 10); if (Number.isInteger(v) && v > 0) accounts[r.key] = v; }
+  const idleMin = Math.min(240, Math.max(5, parseInt(b.idleMin, 10) || 20));
+  const enabled = !!b.enabled && !!tenantId && Object.keys(accounts).length > 0;
+  await DEMO.setConfig({ enabled, tenantId, accounts, idleMin }, req.admin.id);
+  DEMO.invalidate();
+  await adminAudit(req)('DEMO_CONFIGURED', { username: req.admin.username, tenantId, details: { enabled, roles: Object.keys(accounts), idleMin } });
+  res.json({ ok: true, enabled });
+}));
+
+router.post('/demo/model', ah(async (req, res) => {
+  try {
+    const job = await DEMO.saveModel(req.admin.id);
+    await adminAudit(req)('DEMO_MODEL_SAVED', { username: req.admin.username });
+    res.status(202).json({ ok: true, job });
+  } catch (err) { bkErr(res, err); }
+}));
+
+router.post('/demo/reset', ah(async (req, res) => {
+  try {
+    const job = await DEMO.resetNow('manual');
+    await adminAudit(req)('DEMO_RESET', { username: req.admin.username });
+    res.status(202).json({ ok: true, job });
+  } catch (err) { bkErr(res, err); }
+}));
+
 module.exports = router;

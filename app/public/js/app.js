@@ -76,6 +76,12 @@
   applyBrand(state.me.logo);
   $('user-name').textContent = state.me.fullName;
   $('user-role').textContent = state.me.role.name;
+  // Demo pública: aviso fixo (tudo é reposto ao sair)
+  if (state.me.demo) {
+    const bar = el('div', { class: 'demo-bar' }, el('b', {}, 'DEMO'), ' Está numa empresa de demonstração com dados inventados — mexa à vontade, tudo volta ao início quando sair. ',
+      el('a', { href: '/#demo' }, 'Trocar de papel'));
+    view.parentNode.insertBefore(bar, view.parentNode.firstChild);
+  }
   $('avatar').textContent = initials(state.me.fullName);
 
   // Menu: esconde o que o perfil não pode ver (o servidor valida sempre)

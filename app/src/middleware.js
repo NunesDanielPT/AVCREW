@@ -46,6 +46,14 @@ async function requireTenantAuth(req, res, next) {
     // Finanças: Moderação/Admin (≥60) ou o grupo "Financeiro"
     user.finance = user.role_level >= 60 || user.role_code === 'financeiro';
     req.user = user;
+    // Demo pública: regista actividade e bloqueia o que estragaria a demo aos outros visitantes
+    const demo = require('./demo');
+    if (await demo.isDemoTenant(tenant.id)) {
+      req.isDemo = true;
+      demo.touch(req);
+      const why = demo.blocked(req);
+      if (why) return res.status(403).json({ error: 'DEMO', message: why });
+    }
     if (user.must_change_password && !isPendingAllowed(req)) {
       return res.status(403).json({ error: 'PASSWORD_CHANGE_REQUIRED' });
     }

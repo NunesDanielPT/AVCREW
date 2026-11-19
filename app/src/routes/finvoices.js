@@ -207,7 +207,7 @@ async function emailInvoice(req, id, message) {
   try {
     await sendDirectEmail(req, fi.email, { title: T.title, body, link: '#/faturas', linkLabel: 'Ver as minhas faturas', replyTo: req.user.email || undefined });
   } catch (err) {
-    return { ok: false, message: err.code === 'SMTP_DISABLED' ? 'O envio de email não está configurado (Definições → Email).' : 'Não foi possível enviar o email. Tente mais tarde.' };
+    return { ok: false, message: err.code === 'DEMO' ? 'Na demo não são enviados emails (numa conta real o freelancer recebia agora o aviso).' : err.code === 'SMTP_DISABLED' ? 'O envio de email não está configurado (Definições → Email).' : 'Não foi possível enviar o email. Tente mais tarde.' };
   }
   await req.tpool.execute('UPDATE freelancer_invoices SET emailed_at = UTC_TIMESTAMP() WHERE id = ?', [id]);
   await audit(req, 'FREELANCER_INVOICE_EMAILED', { id, status: fi.status });

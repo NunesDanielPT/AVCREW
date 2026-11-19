@@ -3,8 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AVCREW — Organização de equipas e eventos audiovisuais</title>
-  <meta name="description" content="AVCREW é a plataforma para empresas de audiovisuais organizarem eventos, equipas técnicas, freelancers, veículos e documentação num só lugar.">
+  <title>AVCREW — Gestão de equipas e eventos audiovisuais</title>
+  <meta name="description" content="AVCREW é a plataforma para empresas de audiovisuais: calendário e escalas, eventos, equipa e freelancers, ponto no telemóvel, despesas com foto, faturas, férias, viaturas e documentos — num só lugar, no computador e na app.">
+  <meta property="og:title" content="AVCREW — Gestão de equipas e eventos audiovisuais">
+  <meta property="og:description" content="Calendário, escalas, ponto, despesas e faturas de freelancers. No computador e no telemóvel.">
+  <meta property="og:image" content="/static/img/site/pc-calendario.webp">
   <link rel="stylesheet" href="/static/css/style.css">
   <link rel="stylesheet" href="/static/css/landing.css">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -16,6 +19,7 @@
   <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="/static/img/favicon-32.png">
   <script src="/static/js/pwa.js"></script>
+  <script src="/static/js/landing.js" defer></script>
 </head>
 <body class="landing">
 
@@ -26,138 +30,228 @@
     </a>
     <nav class="nav-links" aria-label="Secções">
       <a href="#funcionalidades">Funcionalidades</a>
-      <a href="#como-funciona">Como funciona</a>
+      <a href="#telemovel">App no telemóvel</a>
+      <a href="#para-quem">Para quem</a>
       <a href="#seguranca">Segurança</a>
+      <a href="#perguntas">Perguntas</a>
     </nav>
-    <a href="/login" class="btn btn-primary">Área de Cliente</a>
+    <div class="nav-cta">
+      <a href="#demo" class="btn btn-ghost demo-link">Experimentar</a>
+      <a href="/login" class="btn btn-primary">Área de Cliente</a>
+    </div>
   </header>
 
+  <!-- ================= HERO ================= -->
   <section class="hero">
     <div class="hero-text">
-      <p class="eyebrow">Plataforma para empresas de audiovisuais</p>
+      <p class="eyebrow">Para empresas de som, luz, vídeo e produção de eventos</p>
       <h1>Cada evento, cada técnico, <em>no sítio certo.</em></h1>
       <p class="lead">
-        O AVCREW junta num só lugar tudo o que a sua empresa precisa para pôr um evento de pé:
-        equipas, freelancers, viaturas, clientes, projectos e fichas técnicas, com acesso
-        controlado por departamento.
+        O AVCREW junta num só lugar o calendário, os eventos, as escalas da equipa e dos freelancers,
+        o ponto, as despesas, as faturas e os documentos. No computador para quem organiza,
+        numa app simples no telemóvel para quem está no terreno.
       </p>
       <div class="hero-cta">
-        <a href="/login" class="btn btn-primary btn-lg">Entrar na Área de Cliente</a>
-        <a href="#funcionalidades" class="btn btn-ghost btn-lg">Saber mais</a>
+        <a href="#demo" class="btn btn-primary btn-lg">Experimentar a demo — sem registo</a>
+        <a href="#funcionalidades" class="btn btn-ghost btn-lg">Ver como funciona</a>
       </div>
+      <ul class="hero-points">
+        <li>Calendário e escalas por pessoa e viatura</li>
+        <li>App no telemóvel (Android e iPhone)</li>
+        <li>Faturas de freelancers e despesas com foto</li>
+      </ul>
     </div>
-
-    <div class="hero-visual" aria-hidden="true">
-      <div class="event-card">
-        <div class="ec-head">
-          <span class="ec-id">EV-2026-0142</span>
-          <span class="ec-status">Confirmado</span>
-        </div>
-        <h3>Gala Anual — Centro de Congressos</h3>
-        <p class="ec-meta">14 Dez · Montagem 08:00 · Show 21:00</p>
-        <ul class="ec-depts">
-          <li><span class="dot d-audio"></span>Áudio <b>4</b></li>
-          <li><span class="dot d-luz"></span>Iluminação <b>3</b></li>
-          <li><span class="dot d-video"></span>Vídeo <b>2</b></li>
-          <li><span class="dot d-cam"></span>Câmaras <b>3</b></li>
-          <li><span class="dot d-estr"></span>Estruturas <b>5</b></li>
-          <li><span class="dot d-mot"></span>Motoristas <b>2</b></li>
-        </ul>
-        <div class="ec-foot">
-          <span>2 viaturas</span><span>6 documentos</span><span>19 pessoas</span>
-        </div>
-      </div>
-      <div class="glow"></div>
+    <div class="hero-visual">
+      <figure class="device laptop">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="/static/img/site/pc-calendario.webp" alt="Calendário em barras com a equipa e as viaturas da semana" width="1600" height="1000" data-zoom>
+      </figure>
+      <figure class="device phone hero-phone">
+        <img src="/static/img/site/tel-hoje.webp" alt="Ecrã Hoje no telemóvel com o ponto a contar" width="780" height="1688" data-zoom>
+      </figure>
+      <div class="glow" aria-hidden="true"></div>
     </div>
   </section>
 
+  <section class="strip" aria-label="Áreas">
+    <span>🔊 Som</span><span>💡 Iluminação</span><span>🎥 Vídeo e LED</span><span>📷 Câmaras e realização</span>
+    <span>🏗 Estruturas</span><span>🚐 Logística</span><span>🎤 Produção</span><span>🤝 Freelancers</span>
+  </section>
+
+  <!-- ================= FUNCIONALIDADES ================= -->
   <section id="funcionalidades" class="section">
-    <h2>Tudo o que um evento precisa</h2>
-    <p class="section-lead">Da proposta à desmontagem, toda a gente sabe onde tem de estar e com o quê.</p>
+    <h2>Tudo o que um evento precisa, do pedido à fatura</h2>
+    <p class="section-lead">Menos telefonemas, menos folhas de Excel, menos "quem é que vai amanhã?".</p>
 
-    <div class="grid">
-      <article class="feature">
-        <div class="ico">◎</div>
-        <h3>Eventos</h3>
-        <p>Cada evento tem nome e ID único, local, datas, cliente e horários de montagem, show e desmontagem.</p>
-      </article>
-      <article class="feature">
-        <div class="ico">◈</div>
-        <h3>Equipas por departamento</h3>
-        <p>Escale técnicos de Áudio, Iluminação, Vídeo, Câmaras, Estruturas e Motoristas para cada evento.</p>
-      </article>
-      <article class="feature">
-        <div class="ico">◉</div>
-        <h3>Base de dados da empresa</h3>
-        <p>Funcionários e freelancers num só registo, com contactos e especialidades, prontos a escalar.</p>
-      </article>
-      <article class="feature">
-        <div class="ico">▣</div>
-        <h3>Clientes</h3>
-        <p>Ficha de cliente com NIF, morada, contactos e histórico de eventos. Os clientes não acedem à plataforma.</p>
-      </article>
-      <article class="feature">
-        <div class="ico">▤</div>
-        <h3>Projectos e fichas técnicas</h3>
-        <p>Rider, plantas, projectos e fichas técnicas dentro do evento, visíveis só para os departamentos certos.</p>
-      </article>
-      <article class="feature">
-        <div class="ico">▶</div>
-        <h3>Viaturas e logística</h3>
-        <p>Associe as viaturas e os motoristas a cada evento e saiba sempre o que sai e para onde.</p>
-      </article>
-    </div>
-  </section>
-
-  <section id="como-funciona" class="section alt">
-    <h2>Como funciona</h2>
-    <ol class="steps">
-      <li>
-        <span class="num">1</span>
-        <h3>Crie o evento</h3>
-        <p>Defina nome, local, datas e cliente. O AVCREW atribui um ID ao evento.</p>
-      </li>
-      <li>
-        <span class="num">2</span>
-        <h3>Monte a equipa</h3>
-        <p>Escolha funcionários e freelancers da base de dados e distribua-os pelos departamentos.</p>
-      </li>
-      <li>
-        <span class="num">3</span>
-        <h3>Partilhe a informação</h3>
-        <p>Carregue projectos e fichas técnicas. Cada pessoa vê apenas o que é do seu departamento.</p>
-      </li>
-    </ol>
-
-    <div class="roles">
-      <h3>Perfis de acesso</h3>
-      <div class="role-list">
-        <span>Super Admin</span><span>Admin</span><span>Moderação</span>
-        <span>Header</span><span>Funcionário</span><span>Freelancer</span>
+    <div class="showcase">
+      <div class="sc-text">
+        <p class="kicker">Calendário e escalas</p>
+        <h3>Veja quem está onde, de relance</h3>
+        <ul class="ticks">
+          <li>Vista anual, mensal, semanal e <b>em barras por pessoa e viatura</b> (dia, semana ou mês)</li>
+          <li>Funcionários, freelancers, prestadores e viaturas na mesma grelha</li>
+          <li>Férias e folgas aparecem — e quem está ausente não pode ser escalado</li>
+          <li>Pedidos de serviço: a pessoa aceita ou recusa no telemóvel</li>
+          <li>Conflitos assinalados antes de marcar alguém em dois sítios</li>
+        </ul>
       </div>
-      <p>Cada perfil tem permissões próprias. Moderação e Headers gerem pessoas e clientes; funcionários e freelancers vêem os eventos onde estão escalados.</p>
+      <figure class="device laptop"><div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="/static/img/site/pc-mes.webp" alt="Calendário mensal com eventos, serviços, férias e aniversários" loading="lazy" width="1600" height="1000" data-zoom></figure>
+    </div>
+
+    <div class="showcase rev">
+      <div class="sc-text">
+        <p class="kicker">Eventos</p>
+        <h3>O evento inteiro numa página</h3>
+        <ul class="ticks">
+          <li>Cliente, local com <b>"Obter direcções"</b> (Google Maps, Waze, Apple Mapas), datas e responsáveis</li>
+          <li>Serviços (montagem, evento, desmontagem) por departamento, com a equipa de cada um</li>
+          <li>Viaturas e motoristas, acessos e cargas/descargas</li>
+          <li>Rider, plantas e documentos — cada departamento vê o que é seu</li>
+          <li>Horas, despesas e custos do evento (planeado vs. real)</li>
+        </ul>
+      </div>
+      <figure class="device laptop"><div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="/static/img/site/pc-evento.webp" alt="Página de um evento com serviços e equipa" loading="lazy" width="1600" height="1000" data-zoom></figure>
+    </div>
+
+    <div class="showcase">
+      <div class="sc-text">
+        <p class="kicker">Freelancers e finanças</p>
+        <h3>Faturas, condições e pagamentos sem papelada</h3>
+        <ul class="ticks">
+          <li>O freelancer envia a fatura pelo telemóvel e escolhe os eventos a que se refere</li>
+          <li>Ficha de cada freelancer: todas as faturas, <b>descarregar</b>, marcar <b>paga</b> e <b>avisar por email</b></li>
+          <li>Condições acordadas: valor por dia ou hora, horas incluídas, hora extra, km</li>
+          <li>Apuramento de horas com horas extra, estatísticas e exportação para Excel</li>
+          <li>Grupo "Financeiro" que só vê o que é de finanças</li>
+        </ul>
+      </div>
+      <figure class="device laptop"><div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="/static/img/site/pc-freelancer.webp" alt="Ficha financeira de um freelancer com faturas" loading="lazy" width="1600" height="1000" data-zoom></figure>
+    </div>
+
+    <div class="showcase rev">
+      <div class="sc-text">
+        <p class="kicker">Despesas</p>
+        <h3>Despesas com a fotografia da fatura</h3>
+        <ul class="ticks">
+          <li>Tira a foto no momento — refeição, combustível, portagens, estacionamento…</li>
+          <li>Aprovar uma a uma ou todas as do evento de uma vez</li>
+          <li>Relatório do evento em PDF com as fotos, ou Excel + fotos para a contabilidade</li>
+          <li>Marcar como reembolsada; a pessoa é avisada</li>
+        </ul>
+      </div>
+      <figure class="device laptop"><div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="/static/img/site/pc-despesas.webp" alt="Lista de despesas da equipa para aprovar" loading="lazy" width="1600" height="1000" data-zoom></figure>
     </div>
   </section>
 
-  <section id="seguranca" class="section">
+  <!-- ================= TELEMÓVEL ================= -->
+  <section id="telemovel" class="section alt">
+    <h2>Uma app que a equipa usa mesmo</h2>
+    <p class="section-lead">Instala-se a partir do browser em segundos (Android e iPhone), sem lojas de aplicações. Botões grandes, só o essencial.</p>
+    <div class="phones">
+      <figure><div class="device phone"><img src="/static/img/site/tel-hoje.webp" alt="Ecrã Hoje com o ponto a contar" loading="lazy" width="780" height="1688" data-zoom></div>
+        <figcaption><b>Ponto num toque</b>Evento, viagem, condução ou armazém. O relógio conta e a hora corrige-se se se esquecer.</figcaption></figure>
+      <figure><div class="device phone"><img src="/static/img/site/tel-servicos.webp" alt="Serviços de hoje, amanhã e próximos" loading="lazy" width="780" height="1688" data-zoom></div>
+        <figcaption><b>Hoje, amanhã e a seguir</b>Os serviços de cada um, com "+ Despesa" e direcções à mão.</figcaption></figure>
+      <figure><div class="device phone"><img src="/static/img/site/tel-calendario.webp" alt="Calendário no telemóvel" loading="lazy" width="780" height="1688" data-zoom></div>
+        <figcaption><b>O seu calendário</b>Serviços, pedidos por responder, férias e aniversários.</figcaption></figure>
+      <figure><div class="device phone"><img src="/static/img/site/tel-direccoes.webp" alt="Escolher a app de GPS para ir para o evento" loading="lazy" width="780" height="1688" data-zoom></div>
+        <figcaption><b>Como chegar</b>Abre o Google Maps, o Waze ou outra app de GPS directamente no local.</figcaption></figure>
+    </div>
+    <div class="notif">
+      <span class="notif-ico" aria-hidden="true">🔔</span>
+      <div><b>Notificações no telemóvel</b> — "Foi escalado para a Gala de sexta", "A sua fatura foi paga", "Férias aprovadas". Cada pessoa escolhe o que quer receber.</div>
+    </div>
+  </section>
+
+  <!-- ================= MAIS ================= -->
+  <section class="section">
+    <h2>E muito mais</h2>
+    <div class="grid">
+      <article class="feature"><div class="ico">🏖</div><h3>Férias e saldos</h3><p>Dias de férias por pessoa conforme a lei, feriados nacionais e municipais, pedidos e aprovações.</p></article>
+      <article class="feature"><div class="ico">⏱</div><h3>Livro de ponto</h3><p>Horas por serviço, banco de horas mensal, correcções pelos responsáveis e exportação.</p></article>
+      <article class="feature"><div class="ico">🚐</div><h3>Viaturas e quilómetros</h3><p>Motoristas por evento, conta-quilómetros no fim do dia e km por viatura, mês ou ano.</p></article>
+      <article class="feature"><div class="ico">🎓</div><h3>Certificados e validades</h3><p>Formações, seguros e inspeções com aviso antes de caducarem.</p></article>
+      <article class="feature"><div class="ico">🧰</div><h3>Equipamento atribuído</h3><p>Quem tem o quê: rádios, ferramentas, EPI e material da empresa.</p></article>
+      <article class="feature"><div class="ico">📋</div><h3>Instruções e tarefas</h3><p>Regras de serviço com confirmação de leitura e tarefas com prazos.</p></article>
+      <article class="feature"><div class="ico">📊</div><h3>Estatísticas e Excel</h3><p>Dias trabalhados, horas, eventos por cliente, km e custos — exportação formatada.</p></article>
+      <article class="feature"><div class="ico">🧭</div><h3>Locais com GPS</h3><p>Locais favoritos da empresa ou moradas escritas à mão, sempre com direcções.</p></article>
+      <article class="feature"><div class="ico">💾</div><h3>Cópias de segurança</h3><p>Cópias cifradas dos dados e ficheiros, prontas a restaurar ou a mudar de servidor.</p></article>
+    </div>
+  </section>
+
+  <!-- ================= PARA QUEM ================= -->
+  <section id="para-quem" class="section alt">
+    <h2>Cada pessoa vê o que precisa</h2>
+    <p class="section-lead">Perfis de acesso pensados para uma empresa de eventos.</p>
+    <div class="roles-grid">
+      <article class="role"><h3>Gestor da empresa</h3><p>Visão total: eventos, equipa, clientes, finanças, definições e utilizadores.</p></article>
+      <article class="role"><h3>Chefe de equipa / produção</h3><p>Cria eventos, escala pessoas e viaturas, aprova despesas e férias, corrige horas.</p></article>
+      <article class="role"><h3>Financeiro</h3><p>Horas e despesas da equipa, faturas dos freelancers, condições acordadas e apuramento.</p></article>
+      <article class="role"><h3>Técnico da casa</h3><p>Os seus serviços, ponto, despesas, km e férias — tudo no telemóvel.</p></article>
+      <article class="role"><h3>Freelancer</h3><p>Responde a pedidos, vê onde e quando trabalha, regista horas e envia faturas.</p></article>
+    </div>
+  </section>
+
+  <!-- ================= DEMO ================= -->
+  <section id="demo" class="section demo">
+    <h2>Experimente agora, sem registo</h2>
+    <p class="section-lead">Entre numa empresa de demonstração com dados inventados e mexa à vontade: crie eventos, escale pessoas, registe o ponto, lance despesas. <b>Quando sair, tudo volta ao que estava.</b></p>
+    <div id="demo-roles" class="demo-roles" aria-live="polite">
+      <p class="muted">A carregar…</p>
+    </div>
+    <p id="demo-msg" class="demo-msg" hidden></p>
+    <div class="install">
+      <h3>📱 Instale a app no telemóvel</h3>
+      <div class="install-grid">
+        <div><b>Android (Chrome)</b><ol><li>Abra este site no telemóvel e entre na demo.</li><li>Toque em "Instalar app" no menu, ou ⋮ › "Instalar aplicação".</li><li>Fica no ecrã principal, como qualquer app.</li></ol></div>
+        <div><b>iPhone / iPad (Safari)</b><ol><li>Abra este site no Safari e entre na demo.</li><li>Toque em Partilhar (□↑) › "Adicionar ao ecrã principal".</li><li>Abra a partir do ícone para receber notificações.</li></ol></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SEGURANÇA ================= -->
+  <section id="seguranca" class="section alt">
     <h2>Segurança em primeiro lugar</h2>
     <p class="section-lead">Os dados da sua empresa, da sua equipa e dos seus clientes ficam protegidos.</p>
     <ul class="sec-list">
-      <li><b>Alojamento próprio</b> — os dados ficam nos servidores da empresa, não em terceiros.</li>
-      <li><b>Passwords cifradas</b> com Argon2id e bloqueio automático contra tentativas de intrusão.</li>
+      <li><b>Uma base de dados por empresa</b> — os dados de cada empresa estão separados dos das outras.</li>
+      <li><b>Passwords cifradas</b> com Argon2id, bloqueio automático contra tentativas de intrusão e mudança de password com código por email.</li>
+      <li><b>Dados sensíveis cifrados</b> — NIF e IBAN guardados com AES-256.</li>
       <li><b>Acesso por perfil</b> — cada pessoa só vê aquilo que lhe compete.</li>
-      <li><b>Registo de auditoria</b> — todas as entradas e alterações ficam registadas.</li>
+      <li><b>Registo de auditoria</b> — entradas e alterações ficam registadas.</li>
+      <li><b>Cópias de segurança cifradas</b> com a sua password, para restaurar ou mudar de servidor sem perder nada.</li>
     </ul>
   </section>
 
+  <!-- ================= PERGUNTAS ================= -->
+  <section id="perguntas" class="section faq">
+    <h2>Perguntas frequentes</h2>
+    <details><summary>Preciso de instalar alguma coisa?</summary><p>Não. Funciona no browser do computador. No telemóvel pode usar no browser ou instalar a app a partir do próprio site (Android e iPhone), sem passar pelas lojas.</p></details>
+    <details><summary>Os freelancers também usam?</summary><p>Sim, com um perfil próprio: só vêem os eventos onde estão escalados, respondem a pedidos, registam horas e despesas de refeição e enviam as suas faturas.</p></details>
+    <details><summary>Consigo exportar os dados?</summary><p>Sim. Horas, despesas, quilómetros, eventos, faturação e estatísticas exportam para Excel formatado, e há relatórios em PDF das despesas de cada evento.</p></details>
+    <details><summary>As notificações chegam ao telemóvel?</summary><p>Sim: pedidos de serviço, aprovações, faturas pagas, validades a terminar. Cada pessoa liga ou desliga as notificações e os emails.</p></details>
+    <details><summary>O que acontece ao que eu fizer na demo?</summary><p>A demo é partilhada e é reposta automaticamente pouco depois de deixar de haver actividade (e todas as noites). Não use dados reais na demo.</p></details>
+    <details><summary>Como começamos a usar na nossa empresa?</summary><p>Criamos a vossa empresa na plataforma e enviamos o acesso ao administrador, que convida a equipa. Fale connosco para combinar.</p></details>
+  </section>
+
   <section class="cta-band">
-    <h2>Já faz parte da equipa?</h2>
-    <a href="/login" class="btn btn-primary btn-lg">Entrar na Área de Cliente</a>
+    <h2>Pronto para organizar a próxima temporada?</h2>
+    <div class="hero-cta center">
+      <a href="#demo" class="btn btn-primary btn-lg">Experimentar a demo</a>
+      <a href="/login" class="btn btn-ghost btn-lg">Já sou cliente — entrar</a>
+    </div>
   </section>
 
   <footer class="foot">
-    <span>© <span id="year">2026</span> AVCREW</span>
-    <a href="/login">Área de Cliente</a>
+    <span class="brand small"><span class="brand-mark" aria-hidden="true"></span><strong>AV<span>CREW</span></strong></span>
+    <span class="muted">Gestão de equipas e eventos audiovisuais</span>
+    <span>© <span id="year">2026</span> · <a href="/login">Área de Cliente</a></span>
   </footer>
+
+  <div id="zoom" class="zoom" hidden><img alt=""></div>
 </body>
 </html>
