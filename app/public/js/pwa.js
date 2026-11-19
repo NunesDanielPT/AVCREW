@@ -32,6 +32,11 @@
     },
     // Pede autorização e regista este dispositivo
     async enable() {
+      try { return await this._enable(); } catch (e) {
+        return { ok: false, message: `O telemóvel não conseguiu registar-se no serviço de notificações (${(e && e.message) || 'erro'}). Verifique a ligação e tente de novo.` };
+      }
+    },
+    async _enable() {
       const b = pushBlocker(); if (b) return { ok: false, blocker: b };
       const perm = await Notification.requestPermission();
       if (perm !== 'granted') return { ok: false, blocker: 'denied' };

@@ -253,30 +253,63 @@ window.AV_EXT.push((ctx) => {
   async function pushCard() {
     const P = window.AV_PWA_PUSH;
     if (!P) return '';
-    const st = await P.status();
-    if (st.on) return '';
     const box = el('div', { class: 'card push-card' });
+    const ua = navigator.userAgent;
+    const android = /android/i.test(ua);
+    const ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const host = location.hostname;
+    const step = (...t) => el('li', {}, ...t);
+    // Passos certos para desbloquear: no Android quem manda é o Chrome (definições do SITE), não as definições da app
+    const deniedHelp = () => (android
+      ? el('ol', { class: 'push-steps' },
+        step('Abra o ', el('strong', {}, 'Chrome'), ' (o browser, não a app AVCREW).'),
+        step('Toque em ', el('strong', {}, '⋮'), ' › ', el('strong', {}, 'Definições'), ' › ', el('strong', {}, 'Definições de sites'), ' › ', el('strong', {}, 'Notificações'), '.'),
+        step('Em "Bloqueado", toque em ', el('strong', {}, host), ' e escolha ', el('strong', {}, 'Permitir'), '.'),
+        step('Confirme também: Definições do Android › Apps › ', el('strong', {}, 'Chrome'), ' › Notificações › ligadas.'),
+        step('Volte a esta app e toque em ', el('strong', {}, '"Verificar de novo"'), '.'))
+      : ios
+        ? el('ol', { class: 'push-steps' },
+          step('Abra ', el('strong', {}, 'Definições'), ' do iPhone › ', el('strong', {}, 'Notificações'), ' › ', el('strong', {}, 'AVCREW'), '.'),
+          step('Ligue ', el('strong', {}, 'Permitir notificações'), '.'),
+          step('Volte a esta app e toque em ', el('strong', {}, '"Verificar de novo"'), '.'))
+        : el('ol', { class: 'push-steps' },
+          step('Clique no cadeado 🔒 ao lado do endereço, em ', el('strong', {}, 'Notificações'), ' escolha ', el('strong', {}, 'Permitir'), '.'),
+          step('Recarregue a página.')));
     const MSG = {
       https: 'As notificações no telemóvel precisam que a plataforma abra com https:// (domínio com certificado). Fale com o administrador.',
       'ios-install': 'No iPhone: primeiro instale a app — no Safari toque em Partilhar (□↑) › "Adicionar ao ecrã principal" — e abra-a pelo ícone.',
       unsupported: 'Este browser não suporta notificações. Use o Chrome (Android) ou instale a app no iPhone.',
-      denied: 'As notificações estão bloqueadas para este site. Active-as nas definições do browser/telemóvel (Notificações › AVCREW).',
     };
-    if (st.blocker) {
-      if (st.blocker === 'unsupported') return '';
-      box.append(el('strong', {}, '🔔 Notificações no telemóvel'), el('p', { class: 'muted' }, MSG[st.blocker]));
-      return box;
+    async function draw() {
+      const st = await P.status();
+      if (st.on) { box.remove(); return; }
+      if (st.blocker === 'unsupported') { box.replaceChildren(); box.hidden = true; return; }
+      box.hidden = false;
+      const msg = el('div', { class: 'msg error', hidden: '' });
+      const tryBtn = el('button', { class: 'btn' }, st.blocker === 'denied' ? '↻ Verificar de novo' : '🔔 Activar notificações');
+      tryBtn.addEventListener('click', async () => {
+        tryBtn.disabled = true;
+        const r = await P.enable();
+        tryBtn.disabled = false;
+        if (r.ok) { toast('Notificações activas ✔'); api('POST', '/api/push/test'); box.remove(); return; }
+        if (r.blocker === 'denied') { draw(); toast('Ainda bloqueadas — siga os passos indicados.'); return; }
+        msg.textContent = r.message || MSG[r.blocker] || 'Não foi possível activar. Tente de novo.'; msg.hidden = false;
+      });
+      if (st.blocker === 'https' || st.blocker === 'ios-install') {
+        box.replaceChildren(el('strong', {}, '🔔 Notificações no telemóvel'), el('p', { class: 'muted' }, MSG[st.blocker]));
+      } else if (st.blocker === 'denied') {
+        box.replaceChildren(el('strong', {}, '🔔 As notificações estão bloqueadas'),
+          el('p', { class: 'muted' }, android ? 'No Android a autorização é dada no Chrome (definições do site), não nas definições da app. Faça assim:' : 'Para as voltar a ligar:'),
+          deniedHelp(), msg, el('div', { class: 'clock-actions' }, tryBtn));
+      } else {
+        box.replaceChildren(el('div', { class: 'push-row' }, el('div', { class: 'grow' }, el('strong', {}, '🔔 Receber avisos no telemóvel'),
+          el('div', { class: 'muted' }, 'Novos serviços, respostas e aprovações.')), tryBtn), msg);
+      }
     }
-    const go = el('button', { class: 'btn' }, '🔔 Activar notificações');
-    go.addEventListener('click', async () => {
-      go.disabled = true;
-      const r = await P.enable();
-      if (r.ok) { toast('Notificações activas ✔'); api('POST', '/api/push/test'); box.remove(); return; }
-      go.disabled = false;
-      toast(r.message || MSG[r.blocker] || 'Não foi possível activar.');
-    });
-    box.append(el('div', { class: 'push-row' }, el('div', { class: 'grow' }, el('strong', {}, '🔔 Receber avisos no telemóvel'),
-      el('div', { class: 'muted' }, 'Novos serviços, aprovações e o seu ponto a contar as horas.')), go));
+    // Ao voltar das definições, verifica sozinho
+    const onVis = () => { if (!document.hidden && box.isConnected) draw(); };
+    document.addEventListener('visibilitychange', onVis);
+    await draw();
     return box;
   }
 
