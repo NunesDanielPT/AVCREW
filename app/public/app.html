@@ -21,47 +21,69 @@
   <div class="shell">
     <aside class="side" id="side">
       <div class="side-head">
-        <a href="#/calendario" class="logo"><span class="dot" aria-hidden="true"></span>AV<b>CREW</b></a>
+        <a href="#/calendario" class="logo"><span class="dot" aria-hidden="true"></span><span>AV<b>CREW</b></span></a>
         <div class="company" id="company-name"></div>
       </div>
 
       <nav class="nav" id="nav" aria-label="Menu principal">
-        <div class="nav-sec">Geral</div>
-        <a href="#/hoje" data-route="hoje">⏱ Hoje</a>
-        <a href="#/calendario" data-route="calendario">Calendário</a>
-        <a href="#/painel" data-route="painel">Painel</a>
-        <a href="#/meus-servicos" data-route="meus-servicos">Os meus serviços</a>
-        <a href="#/horas" data-route="horas">Livro de ponto &amp; horas</a>
-        <a href="#/quilometros" data-route="quilometros">Quilómetros</a>
-        <a href="#/despesas" data-route="despesas">Despesas</a>
-        <a href="#/faturas" data-route="faturas" data-max-level="59" data-ptype="freelancer,prestador">As minhas faturas</a>
+        <a href="#/hoje" data-route="hoje"><span class="ni">⏱</span>Hoje</a>
+        <a href="#/calendario" data-route="calendario"><span class="ni">📅</span>Calendário</a>
+        <a href="#/painel" data-route="painel"><span class="ni">🏠</span>Painel</a>
+        <a href="#/meus-servicos" data-route="meus-servicos"><span class="ni">🗓</span>Os meus serviços</a>
+        <a href="#/eventos" data-route="eventos" data-min-level="50"><span class="ni">🎤</span>Eventos &amp; serviços</a>
 
-        <div class="nav-sec" data-min-level="50">Operação</div>
-        <a href="#/eventos" data-route="eventos" data-min-level="50">Eventos &amp; serviços</a>
+        <div class="nav-group" data-group="dia">
+          <button type="button" class="nav-sec"><span class="ni">🕒</span><span class="ns-t">O meu dia-a-dia</span><span class="chev" aria-hidden="true">›</span></button>
+          <div class="nav-items">
+            <a href="#/horas" data-route="horas">Livro de ponto &amp; horas</a>
+            <a href="#/quilometros" data-route="quilometros">Quilómetros</a>
+            <a href="#/despesas" data-route="despesas">Despesas</a>
+            <a href="#/faturas" data-route="faturas" data-max-level="59" data-ptype="freelancer,prestador">As minhas faturas</a>
+            <a href="#/ausencias" data-route="ausencias">Férias &amp; ausências</a>
+          </div>
+        </div>
 
-        <div class="nav-sec" data-need="dados">Dados base</div>
-        <a href="#/dados/people" data-route="dados/people" data-res="people">Pessoas</a>
-        <a href="#/dados/clients" data-route="dados/clients" data-res="clients">Clientes</a>
-        <a href="#/dados/locations" data-route="dados/locations" data-res="locations">Locais</a>
-        <a href="#/dados/vehicles" data-route="dados/vehicles" data-res="vehicles">Viaturas</a>
-        <a href="#/dados/certificates" data-route="dados/certificates" data-res="certificates">Certificados &amp; formações</a>
-        <a href="#/dados/equipment" data-route="dados/equipment" data-res="equipment">Equipamento</a>
+        <div class="nav-group" data-group="equipa">
+          <button type="button" class="nav-sec"><span class="ni">👥</span><span class="ns-t">Equipa</span><span class="chev" aria-hidden="true">›</span></button>
+          <div class="nav-items">
+            <a href="#/tarefas" data-route="tarefas">Tarefas</a>
+            <a href="#/instrucoes" data-route="instrucoes">Instruções de serviço</a>
+          </div>
+        </div>
 
-        <div class="nav-sec" data-cap="finance">Finanças</div>
-        <a href="#/freelancers" data-route="freelancers" data-cap="finance">Freelancers (faturas)</a>
-        <a href="#/financas/pessoas" data-route="financas/pessoas" data-cap="finance">Pessoas &amp; condições</a>
-        <a href="#/horas?scope=team" data-route="horas" data-cap="finance" data-only-fin="1">Horas da equipa</a>
-        <a href="#/despesas?scope=team" data-route="despesas" data-cap="finance" data-only-fin="1">Despesas da equipa</a>
-        <a href="#/faturacao" data-route="faturacao" data-cap="finance">Apuramento de horas</a>
-        <a href="#/estatisticas" data-route="estatisticas" data-cap="finance">Estatísticas</a>
-        <div class="nav-sec">Equipa</div>
-        <a href="#/ausencias" data-route="ausencias">Férias &amp; ausências</a>
-        <a href="#/tarefas" data-route="tarefas">Tarefas</a>
-        <a href="#/instrucoes" data-route="instrucoes">Instruções de serviço</a>
-        <a href="#/utilizadores" data-route="utilizadores" data-min-level="50">Utilizadores &amp; acessos</a>
-        <a href="#/definicoes" data-route="definicoes" data-min-level="80">Definições</a>
-        <div class="nav-sec">Ajuda</div>
-        <a href="#/ajuda" data-route="ajuda">❓ Ajuda e tutorial</a>
+        <div class="nav-group" data-group="dados" data-need="dados">
+          <button type="button" class="nav-sec"><span class="ni">🗂</span><span class="ns-t">Dados base</span><span class="chev" aria-hidden="true">›</span></button>
+          <div class="nav-items">
+            <a href="#/dados/people" data-route="dados/people" data-res="people">Pessoas</a>
+            <a href="#/dados/clients" data-route="dados/clients" data-res="clients">Clientes</a>
+            <a href="#/dados/locations" data-route="dados/locations" data-res="locations">Locais</a>
+            <a href="#/dados/vehicles" data-route="dados/vehicles" data-res="vehicles">Viaturas</a>
+            <a href="#/dados/certificates" data-route="dados/certificates" data-res="certificates">Certificados &amp; formações</a>
+            <a href="#/dados/equipment" data-route="dados/equipment" data-res="equipment">Equipamento</a>
+          </div>
+        </div>
+
+        <div class="nav-group" data-group="financas" data-cap="finance">
+          <button type="button" class="nav-sec"><span class="ni">💶</span><span class="ns-t">Finanças</span><span class="chev" aria-hidden="true">›</span></button>
+          <div class="nav-items">
+            <a href="#/freelancers" data-route="freelancers" data-cap="finance">Freelancers (faturas)</a>
+            <a href="#/financas/pessoas" data-route="financas/pessoas" data-cap="finance">Pessoas &amp; condições</a>
+            <a href="#/horas?scope=team" data-route="horas" data-cap="finance" data-only-fin="1">Horas da equipa</a>
+            <a href="#/despesas?scope=team" data-route="despesas" data-cap="finance" data-only-fin="1">Despesas da equipa</a>
+            <a href="#/faturacao" data-route="faturacao" data-cap="finance">Apuramento de horas</a>
+            <a href="#/estatisticas" data-route="estatisticas" data-cap="finance">Estatísticas</a>
+          </div>
+        </div>
+
+        <div class="nav-group" data-group="admin" data-min-level="50">
+          <button type="button" class="nav-sec"><span class="ni">⚙️</span><span class="ns-t">Administração</span><span class="chev" aria-hidden="true">›</span></button>
+          <div class="nav-items">
+            <a href="#/utilizadores" data-route="utilizadores" data-min-level="50">Utilizadores &amp; acessos</a>
+            <a href="#/definicoes" data-route="definicoes" data-min-level="80">Definições</a>
+          </div>
+        </div>
+
+        <a href="#/ajuda" data-route="ajuda" class="nav-help"><span class="ni">❓</span>Ajuda e tutorial</a>
       </nav>
 
       <div class="side-foot">

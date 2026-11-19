@@ -20,11 +20,13 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .brand h1 { margin: 0; font-size: 30px; letter-spacing: 2px; font-weight: 800; }
 .brand span, .brand strong span { color: var(--accent); }
 .brand-mark {
-  width: 14px; height: 14px; border-radius: 50%; background: var(--accent);
-  box-shadow: 0 0 0 4px rgba(255, 77, 46, .18), 0 0 18px rgba(255, 77, 46, .6);
+  /* O mesmo ícone da aplicação no telemóvel */
+  width: 48px; height: 48px; border-radius: 12px; flex: none;
+  background: url(/static/img/icon-192.png) center / cover no-repeat;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
 }
 .brand.small strong { letter-spacing: 1.5px; font-size: 18px; }
-.brand.small .brand-mark { width: 10px; height: 10px; }
+.brand.small .brand-mark { width: 32px; height: 32px; border-radius: 8px; }
 
 /* ---------- Autenticação ---------- */
 body.auth {

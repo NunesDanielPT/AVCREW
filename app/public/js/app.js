@@ -69,7 +69,7 @@
       logo.replaceChildren(el('img', { src: url, alt: state.me.company.name, class: 'brand-logo' }));
       logo.classList.add('has-img');
     } else {
-      logo.replaceChildren(el('span', { class: 'dot', 'aria-hidden': 'true' }), 'AV', el('b', {}, 'CREW'));
+      logo.replaceChildren(el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', {}, 'AV', el('b', {}, 'CREW')));
       logo.classList.remove('has-img');
     }
   }
@@ -99,6 +99,23 @@
   }
   document.querySelectorAll('[data-ptype]').forEach((n) => { if (!n.dataset.ptype.split(',').includes(state.me.personType)) n.remove(); });
   document.querySelectorAll('[data-max-level]').forEach((n) => { if (state.me.role.level > Number(n.dataset.maxLevel)) n.remove(); });
+  // Menu em leque: secções fechadas, abrem ao tocar (fica lembrado); grupos vazios desaparecem
+  const NAV_KEY = 'avcrew_nav_open';
+  let navOpen = [];
+  try { navOpen = JSON.parse(localStorage.getItem(NAV_KEY) || '[]'); } catch { navOpen = []; }
+  document.querySelectorAll('#nav .nav-group').forEach((g) => {
+    if (!g.querySelector('.nav-items a')) { g.remove(); return; }
+    const btn = g.querySelector('.nav-sec');
+    btn.setAttribute('aria-expanded', 'false');
+    const set = (open) => { g.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open)); };
+    set(navOpen.includes(g.dataset.group));
+    btn.addEventListener('click', () => {
+      const open = !g.classList.contains('open');
+      set(open);
+      navOpen = open ? [...new Set([...navOpen, g.dataset.group])] : navOpen.filter((x) => x !== g.dataset.group);
+      try { localStorage.setItem(NAV_KEY, JSON.stringify(navOpen)); } catch { /* ignorar */ }
+    });
+  });
 
   $('logout').addEventListener('click', AV.logout);
   $('theme').addEventListener('click', () => {
@@ -154,6 +171,15 @@
       if (!b) { b = el('span', { class: 'badge' }); a.append(b); }
       b.textContent = n > 99 ? '99+' : String(n);
       if (a.closest('#nav')) any += n;
+    });
+    // Secção fechada: mostra a soma dos contadores lá dentro
+    document.querySelectorAll('#nav .nav-group').forEach((g) => {
+      const sum = [...g.querySelectorAll('.nav-items .badge')].reduce((t, b) => t + (parseInt(b.textContent, 10) || 0), 0);
+      const btn = g.querySelector('.nav-sec');
+      let b = btn.querySelector('.badge');
+      if (!sum) { if (b) b.remove(); return; }
+      if (!b) { b = el('span', { class: 'badge' }); btn.insertBefore(b, btn.querySelector('.chev')); }
+      b.textContent = sum > 99 ? '99+' : String(sum);
     });
     const burger = $('burger');
     if (burger) {
@@ -222,6 +248,12 @@
     document.querySelectorAll('#nav a, #tabbar a, .me').forEach((a) => {
       const r = a.dataset.route;
       a.classList.toggle('active', r !== undefined && (r === path || (r && path.startsWith(r + '/'))));
+    });
+    // A secção da página aberta mostra-se aberta (sem mudar a preferência guardada)
+    document.querySelectorAll('#nav .nav-group').forEach((g) => {
+      const has = !!g.querySelector('.nav-items a.active');
+      g.classList.toggle('has-active', has);
+      if (has) { g.classList.add('open'); g.querySelector('.nav-sec').setAttribute('aria-expanded', 'true'); }
     });
     view.replaceChildren();
     for (const [re, fn] of routes) {
