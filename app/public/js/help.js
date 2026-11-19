@@ -106,7 +106,7 @@ window.AV_HELP = (() => {
       'Use "◐ Tema" para alternar entre claro e escuro.',
     ] },
     { id: 'app', icon: '📱', title: 'Instalar a app no telemóvel e ligar notificações', minLevel: 0, steps: [
-      'Android (Chrome): menu ⋮ › "Instalar aplicação", ou o botão "📱 Instalar app" no menu da AVCREW.',
+      'Android (Chrome): menu ⋮ › "Instalar aplicação", ou o botão "📱 App" no fundo do menu da AVCREW.',
       'iPhone (Safari): botão Partilhar (□↑) › "Adicionar ao ecrã principal". Depois abra sempre pelo ícone.',
       'No ecrã "Hoje" toque em "🔔 Activar notificações" e aceite. Em "A minha conta" pode enviar uma notificação de teste.',
       'Recebe avisos de novos serviços, respostas e aprovações. Ao iniciar o trabalho aparece uma só notificação silenciosa ("desde 09:00"); o relógio ao segundo está no ecrã Hoje.',
