@@ -332,16 +332,30 @@ window.AV_EXT.push((ctx) => {
       const { ok, data } = await api('GET', `/api/my/services?scope=upcoming&today=${today()}`);
       if (!ok || !data.linked) { svcBox.replaceChildren(); return; }
       const pend = data.items.filter((i) => i.status === 'solicitado');
-      const next = data.items.filter((i) => i.status === 'marcado').slice(0, 4);
+      const marked = data.items.filter((i) => i.status === 'marcado');
+      const t0 = today(); const t1 = addDays(t0, 1);
+      const day = (i) => i.start_at.slice(0, 10);
+      // Hoje inclui serviços que começaram antes e ainda estão a decorrer
+      const hoje = marked.filter((i) => day(i) <= t0);
+      const amanha = marked.filter((i) => day(i) === t1);
+      const depois = marked.filter((i) => day(i) > t1).slice(0, 5);
+      const WD = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+      const row = (i, showDate) => el('div', { class: 'today-svc' },
+        el('a', { href: `#/eventos/${i.event_id}`, class: 'grow' },
+          el('strong', {}, showDate ? `${WD[new Date(day(i) + 'T12:00:00').getDay()].slice(0, 3)} ${fmtD(i.start_at).slice(0, 5)} · ${fmtT(i.start_at)}` : `${day(i) < t0 ? `desde ${fmtD(i.start_at).slice(0, 5)}` : fmtT(i.start_at)}–${fmtT(i.end_at)}`),
+          ` ${i.event_title}`,
+          el('small', { class: 'muted' }, `${i.service_title || i.kind}${i.location ? ' · ' + i.location : ''}`)),
+        AV.directionsBtn({ name: i.location, address: i.address, city: i.city, gps: i.gps }, 'ghost sm'),
+        el('button', { class: 'ghost sm', onclick: () => expenseQuick(expBox, i.event_id) }, '+ Despesa'));
+      const section = (title, items, empty, showDate, cls) => el('div', { class: 'card' + (cls ? ' ' + cls : '') },
+        el('h2', {}, title, items.length ? el('span', { class: 'pill' + (cls ? ' accent' : '') }, ` ${items.length}`) : ''),
+        items.length ? el('div', {}, ...items.map((i) => row(i, showDate))) : el('p', { class: 'muted' }, empty));
       svcBox.replaceChildren(
         pend.length ? el('a', { class: 'card today-alert', href: '#/meus-servicos' }, `⚠ ${pend.length} pedido(s) de serviço à espera da sua resposta ›`) : '',
-        el('div', { class: 'card' }, el('h2', {}, 'Próximos serviços'),
-          next.length ? el('div', {}, ...next.map((i) => el('div', { class: 'today-svc' },
-            el('a', { href: `#/eventos/${i.event_id}`, class: 'grow' }, el('strong', {}, `${fmtD(i.start_at).slice(0, 5)} ${fmtT(i.start_at)}`), ` ${i.event_title}`,
-              el('small', { class: 'muted' }, `${i.service_title || i.kind}${i.location ? ' · ' + i.location : ''}`)),
-            AV.directionsBtn({ name: i.location, address: i.address, city: i.city, gps: i.gps }, 'ghost sm'),
-            el('button', { class: 'ghost sm', onclick: () => expenseQuick(expBox, i.event_id) }, '+ Despesa'))))
-            : el('p', { class: 'muted' }, 'Sem serviços marcados.')));
+        section('Hoje', hoje, 'Sem serviços hoje.', false, 'today-now'),
+        section(`Amanhã · ${WD[new Date(t1 + 'T12:00:00').getDay()]} ${fmtD(t1).slice(0, 5)}`, amanha, 'Sem serviços amanhã.', false),
+        section('Próximos serviços', depois, 'Sem mais serviços marcados.', true),
+        depois.length ? el('a', { class: 'link-btn', href: '#/meus-servicos' }, 'Ver todos os meus serviços ›') : '');
     }
     loadSvc();
   }

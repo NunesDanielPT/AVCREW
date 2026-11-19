@@ -904,3 +904,8 @@ tr.row-fl td.first { box-shadow: inset 3px 0 0 #f97316; }
 .sheet-opt .ic { font-size: 20px; width: 26px; text-align: center; }
 .sheet-cancel { margin-top: 4px; }
 .place-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.today-now { border-left: 4px solid var(--accent); }
+.today-now h2 .pill, .card h2 .pill { margin-left: 6px; vertical-align: middle; }
+.today-svc { flex-wrap: wrap; row-gap: 8px; }
+.today-svc > .grow { flex: 1 1 100%; min-width: 0; }
+.today-svc > button { flex: 0 0 auto; }
