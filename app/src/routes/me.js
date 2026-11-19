@@ -7,8 +7,7 @@ const { pool } = require('../db');
 const { tenantAudit } = require('../security');
 const { destroySessions } = require('../auth-core');
 const { requireTenantAuth } = require('../middleware');
-const cfg = require('../config');
-const { SESSION_KEEP } = require('../session-keep');
+const { SESSION_KEEP, DEFAULT_KEEP } = require('../session-keep');
 
 const router = express.Router();
 router.use(requireTenantAuth);
@@ -116,7 +115,7 @@ router.put('/me/prefs/:key', ah(async (req, res) => {
   if (!clean) return res.status(404).json({ error: 'NOT_FOUND' });
   if (req.body && req.body.value === null) {
     await req.tpool.execute('DELETE FROM user_prefs WHERE user_id = ? AND k = ?', [req.user.id, req.params.key]);
-    if (req.params.key === 'session_keep') { delete req.session.keepMin; req.session.cookie.maxAge = cfg.sessionIdleMinutes * 60000; }
+    if (req.params.key === 'session_keep') { req.session.keepMin = DEFAULT_KEEP; req.session.cookie.maxAge = DEFAULT_KEEP * 60000; }
     return res.json({ ok: true, value: null });
   }
   const value = clean(req.body && req.body.value);

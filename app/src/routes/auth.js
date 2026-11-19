@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { verifyPassword, getDummyHash, issueCsrfToken, tenantAudit, validateNewPassword, hashPassword } = require('../security');
 const mailer = require('../mailer');
 const { renderNotification } = require('../email-templates');
-const { SESSION_KEEP } = require('../session-keep');
+const { SESSION_KEEP, DEFAULT_KEEP } = require('../session-keep');
 const { attemptLogin, markLoginSuccess, startSession, changePassword, destroySessions } = require('../auth-core');
 const { getTenantBySlug, getTenantPool, normalizeSlug } = require('../tenants');
 const { requireTenantAuth } = require('../middleware');
@@ -71,8 +71,8 @@ async function sessionKeepPref(db, userId) {
   try {
     const [[row]] = await db.execute("SELECT v FROM user_prefs WHERE user_id = ? AND k = 'session_keep'", [userId]);
     const m = row && row.v ? Number(JSON.parse(row.v).minutes) : 0;
-    return SESSION_KEEP.includes(m) ? m : 0;
-  } catch { return 0; }
+    return SESSION_KEEP.includes(m) ? m : DEFAULT_KEEP;
+  } catch { return DEFAULT_KEEP; }
 }
 
 router.post('/logout', requireTenantAuth, async (req, res) => {

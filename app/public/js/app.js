@@ -1372,9 +1372,9 @@
     };
     // Quanto tempo fica com a sessão aberta sem usar a app
     const keepSel = el('select', { 'aria-label': 'Terminar a sessão' },
-      ...[[30, 'ao fim de 30 min sem usar'], [60, 'ao fim de 1 hora sem usar'], [120, 'ao fim de 2 horas sem usar'], [480, 'ao fim de 8 horas sem usar'], [43200, 'nunca — manter sessão iniciada (30 dias)']]
+      ...[[30, 'ao fim de 30 min sem usar'], [60, 'ao fim de 1 hora sem usar'], [120, 'ao fim de 2 horas sem usar'], [480, 'ao fim de 8 horas sem usar'], [43200, 'nunca — manter sessão iniciada (recomendado)']]
         .map(([v, l]) => el('option', { value: String(v) }, l)));
-    api('GET', '/api/me/prefs/session_keep').then((r) => { keepSel.value = String((r.ok && r.data.value && r.data.value.minutes) || 30); });
+    api('GET', '/api/me/prefs/session_keep').then((r) => { keepSel.value = String((r.ok && r.data.value && r.data.value.minutes) || 43200); });
     keepSel.addEventListener('change', async () => {
       const r = await api('PUT', '/api/me/prefs/session_keep', { value: { minutes: Number(keepSel.value) } });
       toast(r.ok ? 'Guardado — aplica-se já a esta sessão' : r.data.message);

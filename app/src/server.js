@@ -2,7 +2,7 @@
 const path = require('path');
 const express = require('express');
 const session = require('express-session');
-const { SESSION_KEEP, KEEP_FOREVER, ABSOLUTE_FOREVER_MS } = require('./session-keep');
+const { SESSION_KEEP, KEEP_FOREVER, ABSOLUTE_FOREVER_MS, DEFAULT_KEEP } = require('./session-keep');
 const MySQLStore = require('express-mysql-session')(session);
 const helmet = require('helmet');
 
@@ -103,7 +103,9 @@ app.use(session({
 
 app.use((req, res, next) => {
   const s = req.session;
-  const keep = s && s.auth && SESSION_KEEP.includes(s.keepMin) ? s.keepMin : 0;
+  // Contas das empresas: a escolha de cada um (por omissão, manter sessão iniciada). Super Admin: sempre o limite curto.
+  const tenantSess = s && s.auth && s.auth.type === 'tenant';
+  const keep = tenantSess ? (SESSION_KEEP.includes(s.keepMin) ? s.keepMin : DEFAULT_KEEP) : 0;
   // Sessão longa escolhida pelo utilizador: limite absoluto maior (o idle já vem no cookie.maxAge)
   const absMs = keep === KEEP_FOREVER ? ABSOLUTE_FOREVER_MS : Math.max(cfg.sessionAbsoluteHours * 3600 * 1000, keep * 60000);
   if (keep && s.cookie) s.cookie.maxAge = keep * 60000;
