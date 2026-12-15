@@ -60,7 +60,7 @@ O **Super Admin** está acima de tudo, na plataforma: cria, suspende, exporta e 
 > Os scripts de `db/init` só correm quando o volume da base está **vazio**. Se mudar a estrutura da plataforma, apague o volume (perde os dados) ou faça migração manual.
 
 ### Produção (HTTPS — obrigatório antes de dar acesso a terceiros)
-Proxy reverso (rede `networkpi`) com SSL para `avcrew-app:3000`, depois `COOKIE_SECURE=true`, `TRUST_PROXY=1` e remover `ports` do compose.
+Proxy reverso (rede `networksv2026`) com SSL para `avcrew-app:3000`, depois `COOKIE_SECURE=true`, `TRUST_PROXY=1` e remover `ports` do compose.
 
 ## Gestão de empresas (Super Admin)
 - **Criar**: cria a base, o utilizador MySQL, o esquema e o Admin da empresa (password temporária mostrada uma vez).
