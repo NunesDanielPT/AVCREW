@@ -5,8 +5,7 @@
 services:
   avcrew-db:
     build: ./db
-    image: avcrew-db:latest
-    pull_policy: missing   # só constrói se ainda não existir (evita ir ao Docker Hub em cada redeploy)
+    pull_policy: build   # imagem construída aqui (não existe no Docker Hub) — o Portainer não tenta descarregá-la
     container_name: avcrew-db
     restart: unless-stopped
     environment:
@@ -37,8 +36,7 @@ services:
 
   avcrew-app:
     build: ./app
-    image: avcrew-app:latest
-    pull_policy: build   # reconstrói a imagem em cada redeploy do Portainer
+    pull_policy: build   # reconstrói a imagem em cada redeploy do Portainer (não existe no Docker Hub)
     container_name: avcrew-app
     restart: unless-stopped
     depends_on:
